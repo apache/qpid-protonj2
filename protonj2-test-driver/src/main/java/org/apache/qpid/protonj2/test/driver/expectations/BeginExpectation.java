@@ -57,13 +57,13 @@ public class BeginExpectation extends AbstractExpectation<Begin> {
 
     @Override
     public BeginExpectation withPredicate(Predicate<Begin> predicate) {
-        withPredicate(predicate);
+        super.withPredicate(predicate);
         return this;
     }
 
     @Override
     public BeginExpectation withCapture(Consumer<Begin> capture) {
-        withCapture(capture);
+        super.withCapture(capture);
         return this;
     }
 

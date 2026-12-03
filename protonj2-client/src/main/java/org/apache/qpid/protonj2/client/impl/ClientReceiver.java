@@ -225,8 +225,12 @@ public final class ClientReceiver extends ClientReceiverLinkType<Receiver> imple
 
         deliveryQueue.clear();  // Prefetched messages should be discarded.
 
+        // A recovered link is effectively a new link which will either be granted new
+        // credit automatically or by the user in just the same way a drained link would
+        // have its credit replenished. We treat disconnect then as fulfillment of drain.
         if (drainingFuture != null) {
             drainingFuture.complete(this);
+            drainingFuture = null;
             if (drainingTimeout != null) {
                 drainingTimeout.cancel(false);
                 drainingTimeout = null;

@@ -109,8 +109,8 @@ public final class ClientConnection implements Connection {
     private ClientSender connectionSender;
     private Transport transport;
     private boolean autoFlush = true;
-    private ClientFuture<Connection> openFuture;
-    private ClientFuture<Connection> closeFuture;
+    private volatile ClientFuture<Connection> openFuture;
+    private final ClientFuture<Connection> closeFuture;
     private volatile int closed;
     private volatile ClientIOException failureCause;
     private long totalConnections;
@@ -637,26 +637,28 @@ public final class ClientConnection implements Connection {
     }
 
     private void handleLocalClose(org.apache.qpid.protonj2.engine.Connection connection) {
+        final Engine engine = connection.getEngine();
+
         // Don't react if engine was shutdown and parent closed as a result instead wait to get the
         // shutdown notification and respond to that change.
         if (connection.isRemotelyClosed()) {
             final ClientException failureCause;
 
-            if (engine.connection().getRemoteCondition() != null) {
+            if (connection.getRemoteCondition() != null) {
                 failureCause = ClientExceptionSupport.convertToConnectionClosedException(connection.getRemoteCondition());
             } else {
                 failureCause = new ClientConnectionRemotelyClosedException("Unknown error led to connection disconnect");
             }
 
             try {
-                connection.getEngine().engineFailed(failureCause);
+                engine.engineFailed(failureCause);
             } catch (Throwable ignore) {
             }
-        } else if (!engine.isShutdown() || !engine.isFailed()) {
+        } else if (!engine.isShutdown() && !engine.isFailed()) {
             // Ensure engine gets shut down and future completed if remote doesn't respond.
             executor.schedule(() -> {
                 try {
-                    connection.getEngine().shutdown();
+                    engine.shutdown();
                 } catch (Throwable ignore) {
                 }
             }, options.closeTimeout(), TimeUnit.MILLISECONDS);
@@ -728,13 +730,32 @@ public final class ClientConnection implements Connection {
         LOG.trace("Engine reports failure with error: {}", failureCause.getMessage());
 
         if (isReconnectAllowed(failureCause)) {
+            final Transport transport = this.transport;
             // Disconnect the failed engine for this connection's event handling
             // to prevent cleanup processing of that engine instance from triggering
-            // normal connection shutdown processing.
-            engine.shutdownHandler(null);
+            // normal connection shutdown processing. Instead we flush any final data
+            // in the old transport and close it afterwards to ensure the remote sees
+            // a close frame and an IO level disconnect
+            engine.shutdownHandler((e) -> {
+                if (transport != null) {
+                    try {
+                        transport.flush();
+                    } catch (Exception ignore) {}
+
+                    try {
+                        transport.close();
+                    } catch (Exception ex) {}
+                }
+            });
 
             LOG.info("Connection {} interrupted to server: {}:{}", getId(), transport.getHost(), transport.getPort());
             submitDisconnectionEvent(options.interruptedHandler(), transport.getHost(), transport.getPort(), failureCause);
+
+            // Replace the future if complete so any new callers who try and get connection
+            // properties or other data have to wait and get the result of a completed reconnect.
+            if (openFuture.isComplete()) {
+                openFuture = futureFactory.createFuture();
+            }
 
             // Initial configuration validation happens here, if this step fails then the
             // user most likely configured something incorrect or that violates some constraint
@@ -932,11 +953,7 @@ public final class ClientConnection implements Connection {
     private ClientSession lazyCreateConnectionSession() throws ClientException {
         if (connectionSession == null) {
             connectionSession = sessionBuilder.session(null).open();
-            connectionSession.remotelyClosedHandler((session) -> {
-                try {
-                    session.closeAsync();
-                } catch (Throwable ignore) {}
-
+            connectionSession.locallyClosedHandler(session -> {
                 // Clear the old default session and sender, a lazy create needs to construct a new sender.
                 connectionSession = null;
 
@@ -944,6 +961,11 @@ public final class ClientConnection implements Connection {
                     connectionSender.closeAsync();
                     connectionSender = null;
                 }
+            });
+            connectionSession.remotelyClosedHandler(session -> {
+                try {
+                    session.closeAsync();
+                } catch (Throwable ignore) {}
             });
         }
 
@@ -957,13 +979,14 @@ public final class ClientConnection implements Connection {
             }
 
             connectionSender = lazyCreateConnectionSession().internalOpenAnonymousSender(null);
-            connectionSender.remotelyClosedHandler((sender) -> {
+            connectionSender.locallyClosedOrDetachedHandler(sender -> {
+                // Clear the old closed sender, a lazy create needs to construct a new sender.
+                connectionSender = null;
+            });
+            connectionSender.remotelyClosedHandler(sender -> {
                 try {
                     sender.closeAsync();
                 } catch (Throwable ignore) {}
-
-                // Clear the old closed sender, a lazy create needs to construct a new sender.
-                connectionSender = null;
             });
         }
 
@@ -985,6 +1008,8 @@ public final class ClientConnection implements Connection {
     }
 
     private void waitForOpenToComplete() throws ClientException {
+        final ClientFuture<Connection> openFuture = this.openFuture;
+
         if (!openFuture.isComplete() || openFuture.isFailed()) {
             try {
                 openFuture.get();

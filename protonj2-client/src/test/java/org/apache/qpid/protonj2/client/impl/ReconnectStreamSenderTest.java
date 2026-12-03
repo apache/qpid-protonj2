@@ -463,4 +463,84 @@ class ReconnectStreamSenderTest extends ImperativeClientTestCase {
            finalPeer.waitForScriptToComplete();
        }
     }
+
+    @Test
+    public void testStreamMessageWriteBlockedOnCreditBeforeDisconnectDoesNotHangAfterReconnect() throws Exception {
+        final CountDownLatch writeStarted = new CountDownLatch(1);
+        final CountDownLatch writeCompleted = new CountDownLatch(1);
+        final AtomicReference<Object> writeOutcome = new AtomicReference<>();
+
+        try (ProtonTestServer firstPeer = new ProtonTestServer();
+             ProtonTestServer finalPeer = new ProtonTestServer()) {
+
+            // No credit is ever granted by the first peer so the stream write blocks
+            // before any transfer of the held delivery is ever placed on the wire.
+            firstPeer.expectSASLAnonymousConnect();
+            firstPeer.expectOpen().respond();
+            firstPeer.expectBegin().respond();
+            firstPeer.expectAttach().ofSender().withTarget().withAddress("test").and().respond();
+            firstPeer.start();
+
+            finalPeer.expectSASLAnonymousConnect();
+            finalPeer.expectOpen().respond();
+            finalPeer.expectBegin().respond();
+            finalPeer.expectAttach().ofSender().withTarget().withAddress("test").and().respond();
+            // Credit on the recovered link must either flush the held write or fail it,
+            // the write may not remain outstanding against the delivery of the dead link.
+            finalPeer.remoteFlow().withLinkCredit(2).queue();
+            finalPeer.start();
+
+            final URI primaryURI = firstPeer.getServerURI();
+            final URI backupURI = finalPeer.getServerURI();
+
+            ConnectionOptions options = new ConnectionOptions();
+            options.reconnectOptions().reconnectEnabled(true);
+            options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
+
+            Client container = Client.create();
+            Connection connection = container.connect(primaryURI.getHost(), primaryURI.getPort(), options);
+            StreamSender sender = connection.openStreamSender("test");
+            sender.openFuture().get(5, TimeUnit.SECONDS);
+
+            StreamSenderMessage message = sender.beginMessage();
+            OutputStream stream = message.body();
+
+            ForkJoinPool.commonPool().execute(() -> {
+                writeStarted.countDown();
+                try {
+                    stream.write(new byte[64]);
+                    stream.flush();
+                    writeOutcome.set("write completed successfully");
+                } catch (Exception ex) {
+                    writeOutcome.set(ex);
+                } finally {
+                    writeCompleted.countDown();
+                }
+            });
+
+            assertTrue(writeStarted.await(5, TimeUnit.SECONDS), "Blocked write should have been started");
+
+            // Give the write time to reach the senders blocked queue on the event loop
+            // before the connection is dropped underneath it.
+            Thread.sleep(250);
+
+            firstPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            firstPeer.dropConnection();
+
+            assertTrue(writeCompleted.await(5, TimeUnit.SECONDS),
+                "Stream message write blocked on credit when the connection dropped never " +
+                "completed, its envelope remains bound to the delivery of the discarded " +
+                "link and can never be dispatched or failed on the recovered link: " +
+                writeOutcome.get());
+
+            firstPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            finalPeer.expectClose().respond();
+
+            connection.closeAsync().get(5, TimeUnit.SECONDS);
+
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
 }

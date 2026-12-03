@@ -62,7 +62,7 @@ public class ClientSession implements Session {
             AtomicIntegerFieldUpdater.newUpdater(ClientSession.class, "closed");
     private static final ClientNoOpTransactionContext NO_OP_TXN_CONTEXT = new ClientNoOpTransactionContext();
 
-    private final ClientFuture<Session> openFuture;
+    private volatile ClientFuture<Session> openFuture;
     private final ClientFuture<Session> closeFuture;
 
     private final SessionOptions options;
@@ -77,6 +77,7 @@ public class ClientSession implements Session {
     private volatile ClientException failureCause;
     private ClientTransactionContext txnContext = NO_OP_TXN_CONTEXT;
     protected Consumer<ClientSession> sessionRemotelyClosedHandler;
+    protected Consumer<ClientSession> sessionLocallyClosedHandler;
 
     private org.apache.qpid.protonj2.engine.Session protonSession;
 
@@ -426,6 +427,11 @@ public class ClientSession implements Session {
 
     //----- Internal API accessible for use within the package
 
+    final ClientSession locallyClosedHandler(Consumer<ClientSession> handler) {
+        this.sessionLocallyClosedHandler = handler;
+        return this;
+    }
+
     final ClientSession remotelyClosedHandler(Consumer<ClientSession> handler) {
         this.sessionRemotelyClosedHandler = handler;
         return this;
@@ -515,6 +521,8 @@ public class ClientSession implements Session {
     }
 
     private void waitForOpenToComplete() throws ClientException {
+        final ClientFuture<?> openFuture = this.openFuture;
+
         if (!openFuture.isComplete() || openFuture.isFailed()) {
             try {
                 openFuture.get();
@@ -562,6 +570,12 @@ public class ClientSession implements Session {
         } else {
             immediateSessionShutdown(failureCause);
         }
+
+        if (sessionLocallyClosedHandler != null) {
+            try {
+                sessionLocallyClosedHandler.accept(this);
+            } catch (Throwable ignore) {}
+        }
     }
 
     private void handleRemoteOpen(org.apache.qpid.protonj2.engine.Session session) {
@@ -598,7 +612,14 @@ public class ClientSession implements Session {
         // If the connection has an engine that is running then it is going to attempt
         // reconnection and we want to recover by creating a new Session that will be
         // opened once the remote has been recovered.
-        if (!connection.getEngine().isShutdown()) {
+        if (!connection.getEngine().isShutdown() && !protonSession.isLocallyClosed() && !isClosed()) {
+
+            // Replace the future if complete so any new callers who try and get connection
+            // properties or other data have to wait and get the result of a completed reconnect.
+            if (openFuture.isComplete()) {
+                openFuture = getFutureFactory().createFuture();
+            }
+
             // No local close processing needed but we should try and let the session
             // clean up any resources it can by closing it.
             protonSession.localCloseHandler(null);

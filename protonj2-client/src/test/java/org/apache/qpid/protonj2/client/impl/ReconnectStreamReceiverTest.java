@@ -23,8 +23,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
+import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.qpid.protonj2.client.Client;
 import org.apache.qpid.protonj2.client.Connection;
@@ -32,6 +37,7 @@ import org.apache.qpid.protonj2.client.ConnectionOptions;
 import org.apache.qpid.protonj2.client.StreamDelivery;
 import org.apache.qpid.protonj2.client.StreamReceiver;
 import org.apache.qpid.protonj2.client.StreamReceiverOptions;
+import org.apache.qpid.protonj2.client.exceptions.ClientException;
 import org.apache.qpid.protonj2.client.test.ImperativeClientTestCase;
 import org.apache.qpid.protonj2.test.driver.ProtonTestServer;
 import org.apache.qpid.protonj2.types.messaging.AmqpValue;
@@ -229,6 +235,175 @@ class ReconnectStreamReceiverTest extends ImperativeClientTestCase {
             connection.close();
 
             assertNotNull(delivery);
+        }
+    }
+
+    @Test
+    public void testUnsettledDeliveryGivenToApplicationNotCountedInRecoveryCredit() throws Exception {
+        final byte[] payload = createEncodedMessage(new AmqpValue<>("Hello World"));
+
+        try (ProtonTestServer firstPeer = new ProtonTestServer();
+             ProtonTestServer finalPeer = new ProtonTestServer()) {
+
+            firstPeer.expectSASLAnonymousConnect();
+            firstPeer.expectOpen().respond();
+            firstPeer.expectBegin().respond();
+            firstPeer.expectAttach().withRole(Role.RECEIVER.getValue()).respond();
+            firstPeer.expectFlow().withLinkCredit(10);
+            firstPeer.remoteTransfer().withHandle(0)
+                                      .withDeliveryId(0)
+                                      .withDeliveryTag(new byte[] { 1 })
+                                      .withMore(false)
+                                      .withMessageFormat(0)
+                                      .withPayload(payload).queue();
+            firstPeer.remoteTransfer().withHandle(0)
+                                      .withDeliveryId(1)
+                                      .withDeliveryTag(new byte[] { 2 })
+                                      .withMore(false)
+                                      .withMessageFormat(0)
+                                      .withPayload(payload).queue();
+            // Accepting the second delivery issues the Disposition that triggers the drop,
+            // leaving the first delivery in the applications hands unsettled at the disconnect.
+            firstPeer.expectDisposition();
+            firstPeer.dropAfterLastHandler(5);
+            firstPeer.start();
+
+            finalPeer.expectSASLAnonymousConnect();
+            finalPeer.expectOpen().respond();
+            finalPeer.expectBegin().respond();
+            finalPeer.expectAttach().withRole(Role.RECEIVER.getValue()).respond();
+            // Only the credit that was outstanding at the disconnect should be restored, the message
+            // still held by the application was already accounted for when it was given out and the
+            // credit window top up logic on future receives will handle granting any additional credit.
+            finalPeer.expectFlow().withLinkCredit(8);
+            finalPeer.start();
+
+            final URI primaryURI = firstPeer.getServerURI();
+            final URI backupURI = finalPeer.getServerURI();
+
+            ConnectionOptions options = new ConnectionOptions();
+            options.reconnectOptions().reconnectEnabled(true);
+            options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
+
+            Client container = Client.create();
+            Connection connection = container.connect(primaryURI.getHost(), primaryURI.getPort(), options);
+            StreamReceiverOptions rcvOpts = new StreamReceiverOptions().creditWindow(10).autoAccept(false);
+            StreamReceiver receiver = connection.openStreamReceiver("test-queue", rcvOpts);
+
+            StreamDelivery firstDelivery = receiver.receive(10, TimeUnit.SECONDS);
+            StreamDelivery secondDelivery = receiver.receive(10, TimeUnit.SECONDS);
+
+            assertNotNull(firstDelivery);
+            assertNotNull(secondDelivery);
+
+            secondDelivery.accept();
+
+            firstPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+
+            // Wait for the reconnection to fully recover the link and issue the Flow that
+            // grants the recovered credit before any close processing is started.
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+
+            finalPeer.expectDetach().respond();
+            finalPeer.expectEnd().respond();
+            finalPeer.expectClose().respond();
+
+            receiver.close();
+            connection.close();
+
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testStreamDeliveryReadBlockedWhenConnectionDroppedFailsOnRecovery() throws Exception {
+        // Truncated encoded message, the delivery remains partial so a read of the stream
+        // delivery must wait for data that only the lost connection can ever supply.
+        final byte[] payload = Arrays.copyOf(createEncodedMessage(new AmqpValue<>("Hello World")), 8);
+        final CountDownLatch firstReadDone = new CountDownLatch(1);
+        final CountDownLatch blockedReadDone = new CountDownLatch(1);
+        final AtomicReference<Object> readOutcome = new AtomicReference<>();
+
+        try (ProtonTestServer firstPeer = new ProtonTestServer();
+             ProtonTestServer finalPeer = new ProtonTestServer()) {
+
+            firstPeer.expectSASLAnonymousConnect();
+            firstPeer.expectOpen().respond();
+            firstPeer.expectBegin().respond();
+            firstPeer.expectAttach().ofReceiver().respond();
+            firstPeer.expectFlow();
+            firstPeer.remoteTransfer().withHandle(0)
+                                      .withDeliveryId(0)
+                                      .withDeliveryTag(new byte[] { 1 })
+                                      .withMore(true)
+                                      .withMessageFormat(0)
+                                      .withPayload(payload).queue();
+            firstPeer.start();
+
+            finalPeer.expectSASLAnonymousConnect();
+            finalPeer.expectOpen().respond();
+            finalPeer.expectBegin().respond();
+            finalPeer.expectAttach().ofReceiver().respond();
+            finalPeer.expectFlow();
+            finalPeer.start();
+
+            final URI primaryURI = firstPeer.getServerURI();
+            final URI backupURI = finalPeer.getServerURI();
+
+            ConnectionOptions options = new ConnectionOptions();
+            options.reconnectOptions().reconnectEnabled(true);
+            options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
+
+            Client container = Client.create();
+            Connection connection = container.connect(primaryURI.getHost(), primaryURI.getPort(), options);
+            StreamReceiver receiver = connection.openStreamReceiver("test-queue");
+
+            StreamDelivery delivery = receiver.receive(5, TimeUnit.SECONDS);
+            assertNotNull(delivery, "Should have received a delivery of the partial transfer");
+            assertFalse(delivery.completed(), "Delivery should still be partial at this point");
+
+            ForkJoinPool.commonPool().execute(() -> {
+                try {
+                    InputStream stream = delivery.rawInputStream();
+                    firstReadDone.countDown();
+
+                    // Drain the bytes delivered by the partial transfer, the next read then
+                    // blocks waiting for more body data of the still incomplete delivery.
+                    while (stream.read() != -1) {
+                        // Consume all available bytes until the stream blocks.
+                    }
+
+                    readOutcome.set("Stream unexpectedly reached end of stream");
+                } catch (IOException | ClientException ex) {
+                    readOutcome.set(ex);
+                } finally {
+                    blockedReadDone.countDown();
+                }
+            });
+
+            assertTrue(firstReadDone.await(5, TimeUnit.SECONDS), "Stream reader should have been started");
+
+            // Give the reader time to consume the delivered bytes and register its pending
+            // read request on the event loop before the connection is dropped underneath it.
+            Thread.sleep(250);
+
+            firstPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            firstPeer.dropConnection();
+
+            assertTrue(blockedReadDone.await(5, TimeUnit.HOURS), // TODO
+                "Read of a partial stream delivery that was blocked when the connection " +
+                "dropped was never failed: " + readOutcome.get());
+            assertTrue(readOutcome.get() instanceof IOException,
+                "Blocked stream delivery read should fail with the lost delivery: " + readOutcome.get());
+
+            // Await the recovery completing on the new connection before closing so the
+            // reconnect attempt is not interrupted by the close processing.
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            finalPeer.expectClose().respond();
+
+            connection.closeAsync().get();
+
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
         }
     }
 }
