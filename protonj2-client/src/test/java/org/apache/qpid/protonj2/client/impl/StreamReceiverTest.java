@@ -4303,4 +4303,100 @@ class StreamReceiverTest extends ImperativeClientTestCase {
 
         return result;
     }
+
+    @Test
+    public void testDrainCompletesWhenRemoteDrainsLinkCredit() throws Exception {
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().ofReceiver().respond();
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            Client container = Client.create();
+            Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+
+            // Short drain timeout so a drain that is never fulfilled fails this test rather
+            // than simply waiting out the default timeout span.
+            StreamReceiverOptions options = new StreamReceiverOptions().creditWindow(0).drainTimeout(2, TimeUnit.SECONDS);
+            StreamReceiver receiver = connection.openStreamReceiver("test-queue", options).openFuture().get(5, TimeUnit.SECONDS);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+
+            // Give the link some credit which the remote can then be asked to drain.
+            int credit = 7;
+
+            peer.expectFlow().withLinkCredit(credit).withDeliveryCount(0);
+
+            receiver.addCredit(credit);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+
+            // Drain all the credit, the peer accepts the drain request and then settles the
+            // drain by updating the link credit to zero with the matching delivery count.
+            peer.expectFlow().withDrain(true).withLinkCredit(credit).withDeliveryCount(0)
+                             .respond()
+                             .withDrain(true).withLinkCredit(0).withDeliveryCount(credit);
+
+            Future<StreamReceiver> draining = receiver.drain();
+            draining.get(5, TimeUnit.SECONDS);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectClose().respond();
+
+            connection.closeAsync();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testDrainFutureSignalsFailureWhenStreamReceiverClosed() throws Exception {
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().ofReceiver().respond();
+            peer.expectFlow().withLinkCredit(10);
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            Client container = Client.create();
+            Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            StreamReceiver receiver = connection.openStreamReceiver("test-queue", new StreamReceiverOptions().creditWindow(10))
+                                                .openFuture().get(5, TimeUnit.SECONDS);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+
+            // The link is closed once the peer sees the drain request, the remote never has
+            // the chance to drain the credit and fulfil the drain call itself.
+            peer.expectFlow().withDrain(true);
+            peer.execute(() -> receiver.closeAsync()).queue();
+            peer.expectDetach().withClosed(true).respond();
+            peer.expectEnd().respond();
+
+            try {
+                receiver.drain().get(10, TimeUnit.SECONDS);
+                fail("Drain call should fail when the StreamReceiver is closed.");
+            } catch (ExecutionException cliEx) {
+                LOG.debug("StreamReceiver threw error on drain call", cliEx);
+                assertTrue(cliEx.getCause() instanceof ClientException,
+                           "Expected a ClientException failure but got: " + cliEx.getCause());
+            }
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectClose().respond();
+
+            connection.closeAsync();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
 }

@@ -16,14 +16,20 @@
  */
 package org.apache.qpid.protonj2.client.impl;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.qpid.protonj2.client.Client;
 import org.apache.qpid.protonj2.client.Connection;
@@ -35,6 +41,7 @@ import org.apache.qpid.protonj2.client.ReceiverOptions;
 import org.apache.qpid.protonj2.client.Session;
 import org.apache.qpid.protonj2.client.SessionOptions;
 import org.apache.qpid.protonj2.client.exceptions.ClientException;
+import org.apache.qpid.protonj2.client.exceptions.ClientOperationTimedOutException;
 import org.apache.qpid.protonj2.client.test.ImperativeClientTestCase;
 import org.apache.qpid.protonj2.test.driver.ProtonTestServer;
 import org.apache.qpid.protonj2.types.messaging.AmqpValue;
@@ -354,6 +361,258 @@ class ReconnectSessionTest extends ImperativeClientTestCase {
             connection.close();
 
             finalPeer.waitForScriptToComplete();
+        }
+    }
+
+    @Test
+    public void testSessionCloseStartedBeforeDisconnectIsNotRecoveredOnReconnect() throws Exception {
+        try (ProtonTestServer firstPeer = new ProtonTestServer();
+             ProtonTestServer finalPeer = new ProtonTestServer()) {
+
+            firstPeer.expectSASLAnonymousConnect();
+            firstPeer.expectOpen().respond();
+            firstPeer.expectBegin().respond();
+            firstPeer.expectEnd();  // No response, the remote End is lost with the dropped connection.
+            firstPeer.dropAfterLastHandler(5);
+            firstPeer.start();
+
+            finalPeer.expectSASLAnonymousConnect();
+            finalPeer.expectOpen().respond();
+            finalPeer.expectBegin().respond(); // New session on reconnection
+            finalPeer.expectClose().respond();
+            finalPeer.start();
+
+            final URI primaryURI = firstPeer.getServerURI();
+            final URI backupURI = finalPeer.getServerURI();
+
+            ConnectionOptions options = new ConnectionOptions();
+            options.reconnectOptions().reconnectEnabled(true);
+            options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
+
+            Client container = Client.create();
+            Connection connection = container.connect(primaryURI.getHost(), primaryURI.getPort(), options);
+            Session session = connection.openSession().openFuture().get();
+
+            // Initiate the close so that the End has been sent but not answered when the drop occurs.
+            session.closeAsync();
+
+            firstPeer.waitForScriptToComplete();
+
+            // The close was initiated locally before the connection failed, it should be seen
+            // as finished by the client as soon as the connection detected the failure.
+            try {
+                session.closeAsync().get(5, TimeUnit.SECONDS);
+            } catch (TimeoutException te) {
+                fail("Session close should complete during reconnection and not hang waiting for " +
+                     "a remote End that was lost when the connection dropped: " + te.getMessage());
+            }
+
+            // Create a new session after connection recovers
+            connection.openSession().openFuture().get();
+            connection.close();
+
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testSessionCloseTimedOutBeforeDisconnectIsNotRecoveredOnReconnect() throws Exception {
+        try (ProtonTestServer firstPeer = new ProtonTestServer();
+             ProtonTestServer finalPeer = new ProtonTestServer()) {
+
+            firstPeer.expectSASLAnonymousConnect();
+            firstPeer.expectOpen().respond();
+            firstPeer.expectBegin().respond();
+            // The End for the close is received but never answered, leaving the close
+            // pending on the client side until the close timeout fires.
+            firstPeer.expectEnd();
+            firstPeer.start();
+
+            // The session close was completed locally by the timeout so the session must
+            // not be recreated on recovery, only the connection level exchange is scripted
+            // here and any Begin from the client would fail the script.
+            finalPeer.expectSASLAnonymousConnect();
+            finalPeer.expectOpen().respond();
+            finalPeer.start();
+
+            final URI primaryURI = firstPeer.getServerURI();
+            final URI backupURI = finalPeer.getServerURI();
+
+            ConnectionOptions options = new ConnectionOptions();
+            options.reconnectOptions().reconnectEnabled(true);
+            options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
+
+            Client container = Client.create();
+            Connection connection = container.connect(primaryURI.getHost(), primaryURI.getPort(), options);
+            Session session = connection.openSession(new SessionOptions().closeTimeout(250)).openFuture().get();
+
+            try {
+                session.closeAsync().get();
+                fail("Session close should have timed out waiting for the remote End response");
+            } catch (ExecutionException ex) {
+                assertTrue(ex.getCause() instanceof ClientOperationTimedOutException,
+                    "Expected timeout failure but got: " + ex.getCause());
+            }
+
+            firstPeer.waitForScriptToComplete();
+            firstPeer.dropConnection();
+
+            finalPeer.waitForScriptToComplete();
+
+            finalPeer.expectClose().respond();
+            connection.close();
+
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testRecoveredSessionPropertiesAwaitRecoveredSessionOpen() throws Exception {
+        try (ProtonTestServer firstPeer = new ProtonTestServer();
+             ProtonTestServer finalPeer = new ProtonTestServer()) {
+
+            // The original Begin response carries a session property so the value can be
+            // verified before the connection drops and compared against the value that
+            // is offered again by the recovered session open afterwards.
+            firstPeer.expectSASLAnonymousConnect();
+            firstPeer.expectOpen().respond();
+            firstPeer.expectBegin().respond().withProperty("generation", "original");
+            firstPeer.start();
+
+            // The final peer delays the recovered Begin response so there is a definite
+            // window where the session is being recovered at the transport level but is
+            // not yet reopened at the AMQP level, and offers a new property value from
+            // the recovered Begin to prove the result comes from the new connection state.
+            final CountDownLatch sessionRecovering = new CountDownLatch(1);
+
+            finalPeer.expectSASLAnonymousConnect();
+            finalPeer.expectOpen().respond();
+            finalPeer.execute(() -> sessionRecovering.countDown()).queue();
+            finalPeer.expectBegin().respond().withProperty("generation", "recovered").afterDelay(1000);
+            finalPeer.start();
+
+            final URI primaryURI = firstPeer.getServerURI();
+            final URI backupURI = finalPeer.getServerURI();
+
+            ConnectionOptions options = new ConnectionOptions();
+            options.reconnectOptions().reconnectEnabled(true);
+            options.reconnectOptions().reconnectDelay(10);
+            options.reconnectOptions().useReconnectBackOff(false);
+            options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
+
+            Client container = Client.create();
+            Connection connection = container.connect(primaryURI.getHost(), primaryURI.getPort(), options);
+            Session session = connection.openSession();
+            session.openFuture().get(5, TimeUnit.SECONDS);
+
+            Map<String, Object> properties = session.properties();
+            assertEquals("original", properties.get("generation"),
+                    "Remote session properties should come from the original connection Begin");
+
+            firstPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            firstPeer.dropConnection();
+
+            assertTrue(sessionRecovering.await(10, TimeUnit.SECONDS), "Client did not resume recovery to the backup peer");
+
+            // The session is known to be reconnecting here, the remote session state
+            // must not be reported as empty while the Begin exchange is still pending.
+            properties = session.properties();
+
+            assertNotNull(properties,
+                "Remote session properties should not be reported as missing while the " +
+                "session is in the middle of being recovered and not yet open to the remote");
+            assertEquals("recovered", properties.get("generation"),
+                "Remote session properties should come from the fully recovered session open");
+
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            finalPeer.expectClose().respond();
+
+            connection.closeAsync();
+
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testRecoveredSessionOpenTimesOutWhenRemoteDoesNotRespondToBegin() throws Exception {
+        try (ProtonTestServer firstPeer = new ProtonTestServer();
+             ProtonTestServer finalPeer = new ProtonTestServer()) {
+
+            firstPeer.expectSASLAnonymousConnect();
+            firstPeer.expectOpen().respond();
+            firstPeer.expectBegin().respond();
+            firstPeer.start();
+
+            // The final peer recovers the connection but never responds to the recovered
+            // Begin, the configured session open timeout should eventually fail the stalled
+            // recovery on the live connection instead of hanging forever.
+            final CountDownLatch sessionRecovering = new CountDownLatch(1);
+
+            finalPeer.expectSASLAnonymousConnect();
+            finalPeer.expectOpen().respond();
+            finalPeer.execute(() -> sessionRecovering.countDown()).queue();
+            finalPeer.expectBegin();
+            finalPeer.expectEnd().optional();
+            finalPeer.start();
+
+            final URI primaryURI = firstPeer.getServerURI();
+            final URI backupURI = finalPeer.getServerURI();
+
+            ConnectionOptions options = new ConnectionOptions();
+            options.reconnectOptions().reconnectEnabled(true);
+            options.reconnectOptions().reconnectDelay(10);
+            options.reconnectOptions().useReconnectBackOff(false);
+            options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
+
+            SessionOptions sessionOptions = new SessionOptions();
+            sessionOptions.openTimeout(500, TimeUnit.MILLISECONDS);
+
+            Client container = Client.create();
+            Connection connection = container.connect(primaryURI.getHost(), primaryURI.getPort(), options);
+            Session session = connection.openSession(sessionOptions);
+            session.openFuture().get(5, TimeUnit.SECONDS);
+
+            // The session is fully open on the original connection, drop that now so the
+            // recovery performed on the final peer is of an already opened session.
+            firstPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            firstPeer.dropConnection();
+
+            final AtomicReference<ClientException> error = new AtomicReference<>();
+            final CountDownLatch latch = new CountDownLatch(1);
+
+            assertTrue(sessionRecovering.await(10, TimeUnit.SECONDS), "Client did not resume recovery to the backup peer");
+
+            ForkJoinPool.commonPool().execute(() -> {
+                try {
+                    session.properties();
+                } catch (ClientException e) {
+                    error.set(e);
+                } finally {
+                    latch.countDown();
+                }
+            });
+
+            // The open timeout should trip because the recovered Begin is never answered
+            // which fails the pending request for the remote session state.
+            assertTrue(latch.await(5, TimeUnit.SECONDS),
+                    "Session open timeout did not fail the pending request for remote session state");
+            assertNotNull(error.get(), "Session open timeout should have failed the pending request");
+            assertTrue(error.get() instanceof ClientOperationTimedOutException,
+                    "Session should be failed with an open timeout error but was: " + error.get());
+
+            // The stalled session is shut down by the timeout so it can no longer be used.
+            try {
+                session.openSender("test");
+                fail("Session should have been closed when its recovery open timed out");
+            } catch (ClientOperationTimedOutException expected) {
+            }
+
+            finalPeer.waitForScriptToComplete(3, TimeUnit.SECONDS);
+            finalPeer.expectClose().respond();
+
+            connection.closeAsync();
+
+            finalPeer.waitForScriptToComplete(3, TimeUnit.SECONDS);
         }
     }
 }

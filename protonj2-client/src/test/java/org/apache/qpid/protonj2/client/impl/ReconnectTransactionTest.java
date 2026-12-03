@@ -159,6 +159,134 @@ class ReconnectTransactionTest extends ImperativeClientTestCase {
     }
 
     @Test
+    public void testTransactionInDoubtAfterReconnectFailsOnCommitAndNewTxnCreated() throws Exception {
+        final byte[] txnId1 = new byte[] { 0, 1, 2, 3 };
+        final byte[] txnId2 = new byte[] { 4, 5, 6, 7 };
+
+        try (ProtonTestServer firstPeer = new ProtonTestServer();
+             ProtonTestServer finalPeer = new ProtonTestServer()) {
+
+            firstPeer.expectSASLAnonymousConnect();
+            firstPeer.expectOpen().respond();
+            firstPeer.expectBegin().respond();
+            firstPeer.expectCoordinatorAttach().respond();
+            firstPeer.remoteFlow().withLinkCredit(2).queue();
+            firstPeer.expectDeclare().accept(txnId1);
+            firstPeer.expectAttach().ofSender().withTarget().withAddress("test").and().respond();
+            firstPeer.remoteFlow().withLinkCredit(1).queue();
+            firstPeer.expectTransfer().withNonNullPayload();
+            firstPeer.dropAfterLastHandler();
+            firstPeer.start();
+
+            finalPeer.expectSASLAnonymousConnect();
+            finalPeer.expectOpen().respond();
+            finalPeer.expectBegin().respond();
+            finalPeer.expectAttach().ofSender().withTarget().withAddress("test").and().respond();
+            finalPeer.start();
+
+            final URI primaryURI = firstPeer.getServerURI();
+            final URI backupURI = finalPeer.getServerURI();
+
+            ConnectionOptions options = new ConnectionOptions();
+            options.reconnectOptions().reconnectEnabled(true);
+            options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
+
+            Client container = Client.create();
+            Connection connection = container.connect(primaryURI.getHost(), primaryURI.getPort(), options);
+            Session session = connection.openSession().openFuture().get();
+
+            session.beginTransaction();
+
+            Sender sender = session.openSender("test").openFuture().get();
+            sender.send(Message.create("Hello"));
+
+            firstPeer.waitForScriptToComplete();
+
+            finalPeer.waitForScriptToComplete();
+            finalPeer.expectCoordinatorAttach().respond();
+            finalPeer.remoteFlow().withLinkCredit(2).queue();
+            finalPeer.expectDeclare().accept(txnId2);
+
+            try {
+                session.commitTransaction();
+                fail("Should have failed to declare transaction");
+            } catch (ClientTransactionRolledBackException cliEx) {
+                LOG.info("Caught expected error from test", cliEx);
+            }
+
+            session.beginTransaction();
+
+            finalPeer.waitForScriptToComplete();
+            finalPeer.expectClose().respond();
+
+            connection.closeAsync().get();
+
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testTransactionInDoubtAfterReconnectCanBeRolledBackAndNewTxnCreated() throws Exception {
+        final byte[] txnId1 = new byte[] { 0, 1, 2, 3 };
+        final byte[] txnId2 = new byte[] { 4, 5, 6, 7 };
+
+        try (ProtonTestServer firstPeer = new ProtonTestServer();
+             ProtonTestServer finalPeer = new ProtonTestServer()) {
+
+            firstPeer.expectSASLAnonymousConnect();
+            firstPeer.expectOpen().respond();
+            firstPeer.expectBegin().respond();
+            firstPeer.expectCoordinatorAttach().respond();
+            firstPeer.remoteFlow().withLinkCredit(2).queue();
+            firstPeer.expectDeclare().accept(txnId1);
+            firstPeer.expectAttach().ofSender().withTarget().withAddress("test").and().respond();
+            firstPeer.remoteFlow().withLinkCredit(1).queue();
+            firstPeer.expectTransfer().withNonNullPayload();
+            firstPeer.dropAfterLastHandler();
+            firstPeer.start();
+
+            finalPeer.expectSASLAnonymousConnect();
+            finalPeer.expectOpen().respond();
+            finalPeer.expectBegin().respond();
+            finalPeer.expectAttach().ofSender().withTarget().withAddress("test").and().respond();
+            finalPeer.start();
+
+            final URI primaryURI = firstPeer.getServerURI();
+            final URI backupURI = finalPeer.getServerURI();
+
+            ConnectionOptions options = new ConnectionOptions();
+            options.reconnectOptions().reconnectEnabled(true);
+            options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
+
+            Client container = Client.create();
+            Connection connection = container.connect(primaryURI.getHost(), primaryURI.getPort(), options);
+            Session session = connection.openSession().openFuture().get();
+
+            session.beginTransaction();
+
+            Sender sender = session.openSender("test").openFuture().get();
+            sender.send(Message.create("Hello"));
+
+            firstPeer.waitForScriptToComplete();
+
+            finalPeer.waitForScriptToComplete();
+            finalPeer.expectCoordinatorAttach().respond();
+            finalPeer.remoteFlow().withLinkCredit(2).queue();
+            finalPeer.expectDeclare().accept(txnId2);
+
+            session.rollbackTransaction();
+            session.beginTransaction();
+
+            finalPeer.waitForScriptToComplete();
+            finalPeer.expectClose().respond();
+
+            connection.closeAsync().get();
+
+            finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     public void testSendInTransactionIsNoOpAfterReconnect() throws Exception {
         final byte[] txnId = new byte[] { 0, 1, 2, 3 };
 
@@ -276,7 +404,7 @@ class ReconnectTransactionTest extends ImperativeClientTestCase {
 
             try {
                 session.commitTransaction();
-                fail("Should have failed to declare transaction");
+                fail("Should have failed to discharge transaction");
             } catch (ClientTransactionRolledBackException cliEx) {
                 LOG.info("Caught expected error from test", cliEx);
             }

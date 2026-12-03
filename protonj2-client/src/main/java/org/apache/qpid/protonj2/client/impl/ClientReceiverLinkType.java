@@ -102,6 +102,7 @@ public abstract class ClientReceiverLinkType<ReceiverType extends Link<ReceiverT
         if (drainingFuture != null) {
             if (receiver.getCredit() == 0) {
                 drainingFuture.complete(self());
+                drainingFuture = null;
                 if (drainingTimeout != null) {
                     drainingTimeout.cancel(false);
                     drainingTimeout = null;
@@ -137,11 +138,14 @@ public abstract class ClientReceiverLinkType<ReceiverType extends Link<ReceiverT
 
     @Override
     protected void linkSpecificCleanupHandler(ClientException failureCause) {
-        if (drainingTimeout != null) {
+        if (drainingFuture != null) {
             drainingFuture.failed(
                 failureCause != null ? failureCause : new ClientResourceRemotelyClosedException("The Receiver has been closed"));
-            drainingTimeout.cancel(false);
-            drainingTimeout = null;
+            drainingFuture = null;
+            if (drainingTimeout != null) {
+                drainingTimeout.cancel(false);
+                drainingTimeout = null;
+            }
         }
     }
 }

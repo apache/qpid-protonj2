@@ -3708,4 +3708,54 @@ public class ReceiverTest extends ImperativeClientTestCase {
             peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
         }
     }
+
+    @Test
+    public void testDrainFutureSignalsFailureWhenReceiverClosedWithInfiniteDrainTimeout() throws Exception {
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().ofReceiver().respond();
+            peer.expectFlow().withLinkCredit(10);
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            Client container = Client.create();
+            Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            Session session = connection.openSession();
+
+            // An infinite drain timeout means no drain timeout is scheduled at all, the link
+            // close must still release the pending drain request.
+            ReceiverOptions options = new ReceiverOptions().creditWindow(10).drainTimeout(-1);
+            Receiver receiver = session.openReceiver("test-queue", options).openFuture().get(5, TimeUnit.SECONDS);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+
+            // The link is closed once the peer sees the drain request so the remote never has
+            // the chance to drain the credit and fulfil the drain call itself.
+            peer.expectFlow().withDrain(true);
+            peer.execute(() -> receiver.closeAsync()).queue();
+            peer.expectDetach().withClosed(true).respond();
+
+            try {
+                receiver.drain().get(5, TimeUnit.SECONDS);
+                fail("Drain call should fail when the Receiver is closed, an infinite drain " +
+                     "timeout should not keep it pending past the link close.");
+            } catch (ExecutionException cliEx) {
+                LOG.debug("Receiver threw error on drain call", cliEx);
+                assertTrue(cliEx.getCause() instanceof ClientException,
+                           "Expected a ClientException failure but got: " + cliEx.getCause());
+            }
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectClose().respond();
+
+            connection.closeAsync();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
 }

@@ -44,8 +44,6 @@ public final class ClientStreamReceiver extends ClientReceiverLinkType<StreamRec
 
     private static final Logger LOG = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
-    private ClientFuture<StreamReceiver> drainingFuture;
-    private Future<?> drainingTimeout;
     private final StreamReceiverOptions options;
     private final Map<ClientFuture<StreamDelivery>, Future<?>> receiveRequests = new LinkedHashMap<>();
 
@@ -259,7 +257,7 @@ public final class ClientStreamReceiver extends ClientReceiverLinkType<StreamRec
 
     @Override
     protected void linkSpecificCleanupHandler(ClientException failureCause) {
-        // If the parent of this sender is a stream session than this sender owns it
+        // If the parent of this receiver is a stream session than this receiver owns it
         // and must close it when it closes itself to ensure that the resources are
         // cleaned up on the remote for the session.
         session.closeAsync();
@@ -289,15 +287,40 @@ public final class ClientStreamReceiver extends ClientReceiverLinkType<StreamRec
 
     @Override
     protected void recreateLinkForReconnect() {
-        int previousCredit = protonReceiver.getCredit() + protonReceiver.unsettled().size();
+        int undeliveredCount = 0;
 
+        // Scan for an unsettled delivery that isn't yet assigned to a client delivery
+        // either it is a complete delivery or the initial stage of the next incoming
+        // and are considered to have been removed from the pending deliveries list.
+        for (IncomingDelivery unsettled : protonReceiver.unsettled()) {
+            if (unsettled.getLinkedResource() == null) {
+                undeliveredCount++;
+            }
+        }
+
+        int previousCredit = protonReceiver.getCredit() + undeliveredCount;
+
+        // A recovered link is effectively a new link which will either be granted new
+        // credit automatically or by the user in just the same way a drained link would
+        // have its credit replenished. We treat disconnect then as fulfillment of drain.
         if (drainingFuture != null) {
             drainingFuture.complete(this);
+            drainingFuture = null;
             if (drainingTimeout != null) {
                 drainingTimeout.cancel(false);
                 drainingTimeout = null;
             }
         }
+
+        // Any pending receive of any in progress streamed message must be broken as
+        // we cannot resume those and they will never complete otherwise.
+        protonReceiver.unsettled().forEach((delivery) -> {
+            if (delivery.getLinkedResource() != null) {
+                try {
+                    delivery.getLinkedResource(ClientStreamDelivery.class).handleReceiverConnectionFailed(this);
+                } catch (Exception ex) {}
+            }
+        });
 
         protonReceiver.localCloseHandler(null);
         protonReceiver.localDetachHandler(null);
