@@ -68,7 +68,7 @@ public final class ClientStreamSender extends ClientSenderLinkType<StreamSender>
     @Override
     public StreamTracker send(Message<?> message, Map<String, Object> deliveryAnnotations) throws ClientException {
         checkClosedOrFailed();
-        return sendMessage(ClientMessageSupport.convertMessage(message), null, true);
+        return sendMessage(ClientMessageSupport.convertMessage(message), deliveryAnnotations, true);
     }
 
     @Override
@@ -80,7 +80,7 @@ public final class ClientStreamSender extends ClientSenderLinkType<StreamSender>
     @Override
     public StreamTracker trySend(Message<?> message, Map<String, Object> deliveryAnnotations) throws ClientException {
         checkClosedOrFailed();
-        return sendMessage(ClientMessageSupport.convertMessage(message), null, false);
+        return sendMessage(ClientMessageSupport.convertMessage(message), deliveryAnnotations, false);
     }
 
     @Override
