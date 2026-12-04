@@ -159,7 +159,7 @@ public class StreamSenderTest extends ImperativeClientTestCase {
             payloadMatcher.setMessageContentMatcher(bodyMatcher);
 
             peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
-            peer.expectTransfer().withNonNullPayload();
+            peer.expectTransfer().withPayload(payloadMatcher);
             peer.expectDetach().respond();
             peer.expectEnd().respond();
             peer.expectClose().respond();
