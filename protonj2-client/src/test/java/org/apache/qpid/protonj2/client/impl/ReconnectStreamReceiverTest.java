@@ -338,6 +338,8 @@ class ReconnectStreamReceiverTest extends ImperativeClientTestCase {
                                       .withMore(true)
                                       .withMessageFormat(0)
                                       .withPayload(payload).queue();
+            firstPeer.expectBegin().respond();
+            firstPeer.expectEnd().respond();
             firstPeer.start();
 
             finalPeer.expectSASLAnonymousConnect();
@@ -385,12 +387,12 @@ class ReconnectStreamReceiverTest extends ImperativeClientTestCase {
 
             // Give the reader time to consume the delivered bytes and register its pending
             // read request on the event loop before the connection is dropped underneath it.
-            Thread.sleep(250);
+            connection.openSession().openFuture().get().close();
 
             firstPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
             firstPeer.dropConnection();
 
-            assertTrue(blockedReadDone.await(5, TimeUnit.HOURS), // TODO
+            assertTrue(blockedReadDone.await(5, TimeUnit.SECONDS),
                 "Read of a partial stream delivery that was blocked when the connection " +
                 "dropped was never failed: " + readOutcome.get());
             assertTrue(readOutcome.get() instanceof IOException,
