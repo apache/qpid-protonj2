@@ -804,7 +804,7 @@ public class ReconnectTest extends ImperativeClientTestCase {
 
             ConnectionOptions options = new ConnectionOptions();
             options.reconnectOptions().reconnectEnabled(true);
-            options.reconnectOptions().reconnectDelay(1000);
+            options.reconnectOptions().reconnectDelay(500);
             options.reconnectOptions().useReconnectBackOff(false);
             options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
             options.interruptedHandler((connection, context) -> {
@@ -822,7 +822,7 @@ public class ReconnectTest extends ImperativeClientTestCase {
             connection.closeAsync().get(5, TimeUnit.SECONDS);
 
             // Wait past the reconnect delay to allow any lingering pending attempt to run.
-            Thread.sleep(2000);
+            Thread.sleep(1000);
 
             assertEquals(0, finalPeer.getSaslPerformativeCount(),
                 "No new connection attempts should be made to the remote after the Connection was closed");

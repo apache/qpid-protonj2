@@ -479,6 +479,8 @@ class ReconnectStreamSenderTest extends ImperativeClientTestCase {
             firstPeer.expectOpen().respond();
             firstPeer.expectBegin().respond();
             firstPeer.expectAttach().ofSender().withTarget().withAddress("test").and().respond();
+            firstPeer.expectBegin().respond();
+            firstPeer.expectEnd().respond();
             firstPeer.start();
 
             finalPeer.expectSASLAnonymousConnect();
@@ -522,7 +524,7 @@ class ReconnectStreamSenderTest extends ImperativeClientTestCase {
 
             // Give the write time to reach the senders blocked queue on the event loop
             // before the connection is dropped underneath it.
-            Thread.sleep(250);
+            connection.openSession().openFuture().get().close();
 
             firstPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
             firstPeer.dropConnection();
