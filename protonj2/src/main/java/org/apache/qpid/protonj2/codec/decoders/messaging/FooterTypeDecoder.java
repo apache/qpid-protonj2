@@ -76,9 +76,9 @@ public final class FooterTypeDecoder extends AbstractDescribedMapTypeDecoder<Foo
      * Creates a new scanning context for the given collection of {@link Symbol} values.
      *
      * @param keys
-     * 		The {@link String} keys that will be scanned for in the encoded {@link Map}
+     * 		The {@link Symbol} keys that will be scanned for in the encoded {@link Map}
      *
-     * @return a {@link ScanningContext} for the collection of string keys.
+     * @return a {@link ScanningContext} for the collection of Symbol keys.
      */
     public static ScanningContext<Symbol> createScanContext(Symbol...keys) {
         return ProtonScanningContext.createSymbolScanContext(keys);
@@ -88,9 +88,9 @@ public final class FooterTypeDecoder extends AbstractDescribedMapTypeDecoder<Foo
      * Creates a new scanning context for the given collection of {@link Symbol} values.
      *
      * @param keys
-     * 		The {@link String} keys that will be scanned for in the encoded {@link Map}
+     * 		The {@link Symbol} keys that will be scanned for in the encoded {@link Map}
      *
-     * @return a {@link ScanningContext} for the collection of string keys.
+     * @return a {@link ScanningContext} for the collection of Symbol keys.
      */
     public static ScanningContext<Symbol> createScanContext(Collection<Symbol> keys) {
         return ProtonScanningContext.createSymbolScanContext(keys);
@@ -100,9 +100,9 @@ public final class FooterTypeDecoder extends AbstractDescribedMapTypeDecoder<Foo
      * Creates a new scanning context for the given collection of {@link Symbol} values.
      *
      * @param keys
-     * 		The {@link String} keys that will be scanned for in the encoded {@link Map}
+     * 		The {@link Symbol} keys that will be scanned for in the encoded {@link Map}
      *
-     * @return a {@link ScanningContext} for the collection of Symbol keys.
+     * @return a {@link StreamScanningContext} for the collection of Symbol keys.
      */
     public static StreamScanningContext<Symbol> createStreamScanContext(Symbol...keys) {
         return ProtonScanningContext.createSymbolScanContext(keys);
@@ -112,9 +112,9 @@ public final class FooterTypeDecoder extends AbstractDescribedMapTypeDecoder<Foo
      * Creates a new scanning context for the given collection of {@link Symbol} values.
      *
      * @param keys
-     * 		The {@link String} keys that will be scanned for in the encoded {@link Map}
+     * 		The {@link Symbol} keys that will be scanned for in the encoded {@link Map}
      *
-     * @return a {@link ScanningContext} for the collection of Symbol keys.
+     * @return a {@link StreamScanningContext} for the collection of Symbol keys.
      */
     public static StreamScanningContext<Symbol> createStreamScanContext(Collection<Symbol> keys) {
         return ProtonScanningContext.createSymbolScanContext(keys);

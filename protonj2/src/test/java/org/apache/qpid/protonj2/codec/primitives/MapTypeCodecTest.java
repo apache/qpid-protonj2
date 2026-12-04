@@ -37,11 +37,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.qpid.protonj2.buffer.ProtonBuffer;
 import org.apache.qpid.protonj2.buffer.ProtonBufferAllocator;
 import org.apache.qpid.protonj2.buffer.ProtonBufferInputStream;
 import org.apache.qpid.protonj2.codec.CodecTestSupport;
+import org.apache.qpid.protonj2.codec.DecodeEOFException;
 import org.apache.qpid.protonj2.codec.DecodeException;
 import org.apache.qpid.protonj2.codec.EncodingCodes;
 import org.apache.qpid.protonj2.codec.StreamTypeDecoder;
@@ -51,6 +54,7 @@ import org.apache.qpid.protonj2.codec.decoders.PrimitiveTypeDecoder;
 import org.apache.qpid.protonj2.codec.decoders.ProtonScanningContext;
 import org.apache.qpid.protonj2.codec.decoders.primitives.MapTypeDecoder;
 import org.apache.qpid.protonj2.types.Binary;
+import org.apache.qpid.protonj2.types.Symbol;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -623,7 +627,7 @@ public class MapTypeCodecTest extends CodecTestSupport {
     }
 
     @Test
-    public void testScanEncodedApplicationPropertiesForSpecificKeyFromStreamRejectsStreamWihtoutMarkSupport() throws IOException {
+    public void testScanEncodedApplicationPropertiesForSpecificKeyFromStreamRejectsStreamWithoutMarkSupport() throws IOException {
         ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
 
         Map<String, Object> propertiesMap = new LinkedHashMap<>();
@@ -788,6 +792,641 @@ public class MapTypeCodecTest extends CodecTestSupport {
         }
 
         assertFalse(matchFound.get());
+    }
+
+    @Test
+    public void testScanEncodedMapForSpecificKeyDoesNotMatchShorterPrefixedKey() throws IOException {
+        doTestScanEncodedMapForSpecificKeyDoesNotMatchShorterPrefixedKey(false);
+    }
+
+    @Test
+    public void testScanEncodedMapForSpecificKeyDoesNotMatchShorterPrefixedKeyFromStream() throws IOException {
+        doTestScanEncodedMapForSpecificKeyDoesNotMatchShorterPrefixedKey(true);
+    }
+
+    private void doTestScanEncodedMapForSpecificKeyDoesNotMatchShorterPrefixedKey(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        Map<String, Object> propertiesMap = new LinkedHashMap<>();
+
+        propertiesMap.put("key-1", "1");
+        propertiesMap.put("key-2", "2");
+        propertiesMap.put("key-3", "3");
+        propertiesMap.put("key-4", "4");
+        propertiesMap.put("key-5", "5");
+        propertiesMap.put("key-6", "6");
+        propertiesMap.put("key-7", "7");
+        propertiesMap.put("key-8", "8");
+
+        // The sought key is longer than every key in the encoded map and the encoded
+        // keys must not be matched against just a prefix of the sought key bytes.
+        final Collection<String> searchDomain = new ArrayList<>();
+        searchDomain.add("key-22");
+
+        encoder.writeObject(buffer, encoderState, propertiesMap);
+
+        final InputStream stream;
+
+        if (fromStream) {
+            stream = new ProtonBufferInputStream(buffer);
+        } else {
+            stream = null;
+        }
+
+        final AtomicBoolean matchFound = new AtomicBoolean();
+        final ProtonScanningContext<String> context = ProtonScanningContext.createStringScanContext(searchDomain);
+
+        final MapTypeDecoder result;
+        if (fromStream) {
+            result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                matchFound.set(true);
+            });
+            assertEquals(0, stream.available());
+        } else {
+            result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                matchFound.set(true);
+            });
+            assertFalse(buffer.isReadable());
+        }
+
+        assertFalse(matchFound.get());
+    }
+
+    @Test
+    public void testScanEncodedMapForSpecificKeyDoesNotMatchEmptyKeyEntry() throws IOException {
+        doTestScanEncodedMapForSpecificKeyDoesNotMatchEmptyKeyEntry(false);
+    }
+
+    @Test
+    public void testScanEncodedMapForSpecificKeyDoesNotMatchEmptyKeyEntryFromStream() throws IOException {
+        doTestScanEncodedMapForSpecificKeyDoesNotMatchEmptyKeyEntry(true);
+    }
+
+    private void doTestScanEncodedMapForSpecificKeyDoesNotMatchEmptyKeyEntry(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        Map<String, Object> propertiesMap = new LinkedHashMap<>();
+
+        // Zero length encoded key placed before the sought key, it must not be reported
+        // as a match for the sought entry just because it has no bytes to compare against.
+        propertiesMap.put("", "empty");
+        propertiesMap.put("key-2", "2");
+
+        final Collection<String> searchDomain = new ArrayList<>();
+        searchDomain.add("key-2");
+
+        encoder.writeObject(buffer, encoderState, propertiesMap);
+
+        final InputStream stream;
+
+        if (fromStream) {
+            stream = new ProtonBufferInputStream(buffer);
+        } else {
+            stream = null;
+        }
+
+        final AtomicInteger matchCount = new AtomicInteger();
+        final AtomicReference<Object> matchedValue = new AtomicReference<>();
+        final ProtonScanningContext<String> context = ProtonScanningContext.createStringScanContext(searchDomain);
+
+        final MapTypeDecoder result;
+        if (fromStream) {
+            result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                matchCount.incrementAndGet();
+                matchedValue.set(v);
+            });
+            assertEquals(0, stream.available());
+        } else {
+            result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                matchCount.incrementAndGet();
+                matchedValue.set(v);
+            });
+            assertFalse(buffer.isReadable());
+        }
+
+        assertEquals(1, matchCount.get());
+        assertEquals("2", matchedValue.get());
+    }
+
+    @Test
+    public void testScanEncodedMapWithEmptySearchDomainConsumesEncodedMap() throws IOException {
+        doTestScanEncodedMapWithEmptySearchDomainConsumesEncodedMap(false);
+    }
+
+    @Test
+    public void testScanEncodedMapWithEmptySearchDomainConsumesEncodedMapFromStream() throws IOException {
+        doTestScanEncodedMapWithEmptySearchDomainConsumesEncodedMap(true);
+    }
+
+    private void doTestScanEncodedMapWithEmptySearchDomainConsumesEncodedMap(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        Map<String, Object> propertiesMap = new LinkedHashMap<>();
+
+        propertiesMap.put("key-1", "1");
+        propertiesMap.put("key-2", "2");
+        propertiesMap.put("key-3", "3");
+
+        encoder.writeObject(buffer, encoderState, propertiesMap);
+        encoder.writeObject(buffer, encoderState, "after-map");
+
+        // An empty search domain is vacuously complete which should not stop the scan
+        // from consuming the entire encoded Map so following data can be read next.
+        final ProtonScanningContext<String> context = ProtonScanningContext.createStringScanContext();
+        assertTrue(context.isComplete());
+
+        final AtomicBoolean matchFound = new AtomicBoolean();
+
+        if (fromStream) {
+            final InputStream stream = new ProtonBufferInputStream(buffer);
+            final MapTypeDecoder result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                matchFound.set(true);
+            });
+            assertFalse(matchFound.get());
+            assertEquals("after-map", streamDecoder.readObject(stream, streamDecoderState));
+            assertEquals(0, stream.available());
+        } else {
+            final MapTypeDecoder result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                matchFound.set(true);
+            });
+            assertFalse(matchFound.get());
+            assertEquals("after-map", decoder.readObject(buffer, decoderState));
+            assertFalse(buffer.isReadable());
+        }
+    }
+
+    @Test
+    public void testScanEncodedMapWithEarlyCompletedScanConsumesEncodedMap() throws IOException {
+        doTestScanEncodedMapWithEarlyCompletedScanConsumesEncodedMap(false);
+    }
+
+    @Test
+    public void testScanEncodedMapWithEarlyCompletedScanConsumesEncodedMapFromStream() throws IOException {
+        doTestScanEncodedMapWithEarlyCompletedScanConsumesEncodedMap(true);
+    }
+
+    private void doTestScanEncodedMapWithEarlyCompletedScanConsumesEncodedMap(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        Map<String, Object> propertiesMap = new LinkedHashMap<>();
+
+        propertiesMap.put("key-1", "1");
+        propertiesMap.put("key-2", "2");
+        propertiesMap.put("key-3", "3");
+        propertiesMap.put("key-4", "4");
+        propertiesMap.put("key-5", "5");
+        propertiesMap.put("key-6", "6");
+        propertiesMap.put("key-7", "7");
+        propertiesMap.put("key-8", "8");
+
+        // The only sought key is found in the first entry which should allow the scan to
+        // stop matching early, however the scan must still consume the rest of the encoded
+        // Map so that following data can be read from the same buffer or stream position.
+        final Collection<String> searchDomain = new ArrayList<>();
+        searchDomain.add("key-1");
+
+        encoder.writeObject(buffer, encoderState, propertiesMap);
+        encoder.writeObject(buffer, encoderState, "after-map");
+
+        final AtomicBoolean matchFound = new AtomicBoolean();
+        final AtomicReference<Object> matchedValue = new AtomicReference<>();
+        final ProtonScanningContext<String> context = ProtonScanningContext.createStringScanContext(searchDomain);
+
+        if (fromStream) {
+            final InputStream stream = new ProtonBufferInputStream(buffer);
+            final MapTypeDecoder result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                matchFound.set(true);
+                matchedValue.set(v);
+            });
+            assertTrue(matchFound.get());
+            assertEquals("1", matchedValue.get());
+            assertEquals("after-map", streamDecoder.readObject(stream, streamDecoderState));
+            assertEquals(0, stream.available());
+        } else {
+            final MapTypeDecoder result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                matchFound.set(true);
+                matchedValue.set(v);
+            });
+            assertTrue(matchFound.get());
+            assertEquals("1", matchedValue.get());
+            assertEquals("after-map", decoder.readObject(buffer, decoderState));
+            assertFalse(buffer.isReadable());
+        }
+    }
+
+    @Test
+    public void testScanEncodedEmptyMapConsumesEncoding() throws IOException {
+        doTestScanEncodedEmptyMapConsumesEncoding(false);
+    }
+
+    @Test
+    public void testScanEncodedEmptyMapConsumesEncodingFromStream() throws IOException {
+        doTestScanEncodedEmptyMapConsumesEncoding(true);
+    }
+
+    private void doTestScanEncodedEmptyMapConsumesEncoding(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        Map<String, Object> propertiesMap = new LinkedHashMap<>();
+
+        encoder.writeObject(buffer, encoderState, propertiesMap);
+        encoder.writeObject(buffer, encoderState, "after-map");
+
+        final Collection<String> searchDomain = new ArrayList<>();
+        searchDomain.add("key-1");
+
+        final AtomicBoolean matchFound = new AtomicBoolean();
+        final ProtonScanningContext<String> context = ProtonScanningContext.createStringScanContext(searchDomain);
+
+        if (fromStream) {
+            final InputStream stream = new ProtonBufferInputStream(buffer);
+            final MapTypeDecoder result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                matchFound.set(true);
+            });
+            assertFalse(matchFound.get());
+            assertEquals("after-map", streamDecoder.readObject(stream, streamDecoderState));
+            assertEquals(0, stream.available());
+        } else {
+            final MapTypeDecoder result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                matchFound.set(true);
+            });
+            assertFalse(matchFound.get());
+            assertEquals("after-map", decoder.readObject(buffer, decoderState));
+            assertFalse(buffer.isReadable());
+        }
+    }
+
+    @Test
+    public void testScanEncodedMapForSpecificKeyWithStr32EncodedKey() throws IOException {
+        doTestScanEncodedMapForSpecificKeyWithStr32EncodedKey(false);
+    }
+
+    @Test
+    public void testScanEncodedMapForSpecificKeyWithStr32EncodedKeyFromStream() throws IOException {
+        doTestScanEncodedMapForSpecificKeyWithStr32EncodedKey(true);
+    }
+
+    private void doTestScanEncodedMapForSpecificKeyWithStr32EncodedKey(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        // Key body larger than 127 bytes forces STR32 encoded keys and a MAP32 map.
+        final String largeKey = "large-map-key-".repeat(20);
+
+        Map<String, Object> propertiesMap = new LinkedHashMap<>();
+        propertiesMap.put(largeKey, "found-value");
+        propertiesMap.put("key-2", "2");
+        propertiesMap.put("key-3", "3");
+
+        final Collection<String> searchDomain = new ArrayList<>();
+        searchDomain.add(largeKey);
+
+        encoder.writeObject(buffer, encoderState, propertiesMap);
+        encoder.writeObject(buffer, encoderState, "after-map");
+
+        final AtomicInteger matchCount = new AtomicInteger();
+        final AtomicReference<Object> matchedValue = new AtomicReference<>();
+        final ProtonScanningContext<String> context = ProtonScanningContext.createStringScanContext(searchDomain);
+
+        if (fromStream) {
+            final InputStream stream = new ProtonBufferInputStream(buffer);
+            final MapTypeDecoder result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                assertEquals(largeKey, k);
+                matchCount.incrementAndGet();
+                matchedValue.set(v);
+            });
+            assertEquals("after-map", streamDecoder.readObject(stream, streamDecoderState));
+            assertEquals(0, stream.available());
+        } else {
+            final MapTypeDecoder result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                assertEquals(largeKey, k);
+                matchCount.incrementAndGet();
+                matchedValue.set(v);
+            });
+            assertEquals("after-map", decoder.readObject(buffer, decoderState));
+            assertFalse(buffer.isReadable());
+        }
+
+        assertEquals(1, matchCount.get());
+        assertEquals("found-value", matchedValue.get());
+    }
+
+    @Test
+    public void testScanEncodedMapForSpecificSymbolKeys() throws IOException {
+        doTestScanEncodedMapForSpecificSymbolKeys(false);
+    }
+
+    @Test
+    public void testScanEncodedMapForSpecificSymbolKeysFromStream() throws IOException {
+        doTestScanEncodedMapForSpecificSymbolKeys(true);
+    }
+
+    private void doTestScanEncodedMapForSpecificSymbolKeys(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        // The large symbol key forces a SYMBOL32 encoded key within the encoded map.
+        final Symbol smallSymbolKey = Symbol.valueOf("key-1");
+        final Symbol largeSymbolKey = Symbol.valueOf("large-map-symbol-key-".repeat(10));
+
+        Map<Symbol, Object> propertiesMap = new LinkedHashMap<>();
+        propertiesMap.put(Symbol.valueOf("key-0"), "0");
+        propertiesMap.put(smallSymbolKey, "1");
+        propertiesMap.put(largeSymbolKey, "large-value");
+
+        final Collection<Symbol> searchDomain = new ArrayList<>();
+        searchDomain.add(smallSymbolKey);
+        searchDomain.add(largeSymbolKey);
+
+        encoder.writeObject(buffer, encoderState, propertiesMap);
+        encoder.writeObject(buffer, encoderState, "after-map");
+
+        final AtomicInteger matchCount = new AtomicInteger();
+        final ProtonScanningContext<Symbol> context = ProtonScanningContext.createSymbolScanContext(searchDomain);
+
+        if (fromStream) {
+            final InputStream stream = new ProtonBufferInputStream(buffer);
+            final MapTypeDecoder result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                assertEquals("1".equals(v) ? smallSymbolKey : largeSymbolKey, k);
+                matchCount.incrementAndGet();
+            });
+            assertEquals("after-map", streamDecoder.readObject(stream, streamDecoderState));
+            assertEquals(0, stream.available());
+        } else {
+            final MapTypeDecoder result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                assertEquals("1".equals(v) ? smallSymbolKey : largeSymbolKey, k);
+                matchCount.incrementAndGet();
+            });
+            assertEquals("after-map", decoder.readObject(buffer, decoderState));
+            assertFalse(buffer.isReadable());
+        }
+
+        assertEquals(2, matchCount.get());
+    }
+
+    @Test
+    public void testScanEncodedMapWithMixedKeyTypesFindsStringKeyEntry() throws IOException {
+        doTestScanEncodedMapWithMixedKeyTypesFindsStringKeyEntry(false);
+    }
+
+    @Test
+    public void testScanEncodedMapWithMixedKeyTypesFindsStringKeyEntryFromStream() throws IOException {
+        doTestScanEncodedMapWithMixedKeyTypesFindsStringKeyEntry(true);
+    }
+
+    private void doTestScanEncodedMapWithMixedKeyTypesFindsStringKeyEntry(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        // Map mixes non-String key types with the sought String key which must be
+        // skipped over while scanning without being matched or causing errors.
+        Map<Object, Object> propertiesMap = new LinkedHashMap<>();
+        propertiesMap.put(1L, "one");
+        propertiesMap.put("key-2", "two");
+        propertiesMap.put(UUID.randomUUID(), "four");
+
+        final Collection<String> searchDomain = new ArrayList<>();
+        searchDomain.add("key-2");
+
+        encoder.writeObject(buffer, encoderState, propertiesMap);
+        encoder.writeObject(buffer, encoderState, "after-map");
+
+        final AtomicInteger matchCount = new AtomicInteger();
+        final AtomicReference<Object> matchedValue = new AtomicReference<>();
+        final ProtonScanningContext<String> context = ProtonScanningContext.createStringScanContext(searchDomain);
+
+        if (fromStream) {
+            final InputStream stream = new ProtonBufferInputStream(buffer);
+            final MapTypeDecoder result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                assertEquals("key-2", k);
+                matchCount.incrementAndGet();
+                matchedValue.set(v);
+            });
+            assertEquals("after-map", streamDecoder.readObject(stream, streamDecoderState));
+            assertEquals(0, stream.available());
+        } else {
+            final MapTypeDecoder result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                assertEquals("key-2", k);
+                matchCount.incrementAndGet();
+                matchedValue.set(v);
+            });
+            assertEquals("after-map", decoder.readObject(buffer, decoderState));
+            assertFalse(buffer.isReadable());
+        }
+
+        assertEquals(1, matchCount.get());
+        assertEquals("two", matchedValue.get());
+    }
+
+    @Test
+    public void testScanEncodedMapWithNullValueEntriesSkipsNullsAndMatchesEntry() throws IOException {
+        doTestScanEncodedMapWithNullValueEntriesSkipsNullsAndMatchesEntry(false);
+    }
+
+    @Test
+    public void testScanEncodedMapWithNullValueEntriesSkipsNullsAndMatchesEntryFromStream() throws IOException {
+        doTestScanEncodedMapWithNullValueEntriesSkipsNullsAndMatchesEntry(true);
+    }
+
+    private void doTestScanEncodedMapWithNullValueEntriesSkipsNullsAndMatchesEntry(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        Map<String, Object> propertiesMap = new LinkedHashMap<>();
+        propertiesMap.put("key-1", null);
+        propertiesMap.put("key-2", "2");
+        propertiesMap.put("key-3", null);
+
+        final Collection<String> searchDomain = new ArrayList<>();
+        searchDomain.add("key-2");
+
+        encoder.writeObject(buffer, encoderState, propertiesMap);
+        encoder.writeObject(buffer, encoderState, "after-map");
+
+        final AtomicInteger matchCount = new AtomicInteger();
+        final AtomicReference<Object> matchedValue = new AtomicReference<>();
+        final ProtonScanningContext<String> context = ProtonScanningContext.createStringScanContext(searchDomain);
+
+        if (fromStream) {
+            final InputStream stream = new ProtonBufferInputStream(buffer);
+            final MapTypeDecoder result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                assertEquals("key-2", k);
+                matchCount.incrementAndGet();
+                matchedValue.set(v);
+            });
+            assertEquals("after-map", streamDecoder.readObject(stream, streamDecoderState));
+            assertEquals(0, stream.available());
+        } else {
+            final MapTypeDecoder result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                assertEquals("key-2", k);
+                matchCount.incrementAndGet();
+                matchedValue.set(v);
+            });
+            assertEquals("after-map", decoder.readObject(buffer, decoderState));
+            assertFalse(buffer.isReadable());
+        }
+
+        assertEquals(1, matchCount.get());
+        assertEquals("2", matchedValue.get());
+    }
+
+    @Test
+    public void testScanEncodedMapForSpecificNonAsciiStringKey() throws IOException {
+        doTestScanEncodedMapForSpecificNonAsciiStringKey(false);
+    }
+
+    @Test
+    public void testScanEncodedMapForSpecificNonAsciiStringKeyFromStream() throws IOException {
+        doTestScanEncodedMapForSpecificNonAsciiStringKey(true);
+    }
+
+    private void doTestScanEncodedMapForSpecificNonAsciiStringKey(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        Map<String, Object> propertiesMap = new LinkedHashMap<>();
+        propertiesMap.put("key-1", "1");
+        propertiesMap.put("clé-à-ï", "accented-value");
+        propertiesMap.put("key-3", "3");
+
+        final Collection<String> searchDomain = new ArrayList<>();
+        searchDomain.add("clé-à-ï");
+
+        encoder.writeObject(buffer, encoderState, propertiesMap);
+        encoder.writeObject(buffer, encoderState, "after-map");
+
+        final AtomicInteger matchCount = new AtomicInteger();
+        final AtomicReference<Object> matchedValue = new AtomicReference<>();
+        final ProtonScanningContext<String> context = ProtonScanningContext.createStringScanContext(searchDomain);
+
+        if (fromStream) {
+            final InputStream stream = new ProtonBufferInputStream(buffer);
+            final MapTypeDecoder result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                matchCount.incrementAndGet();
+                matchedValue.set(v);
+            });
+            assertEquals("after-map", streamDecoder.readObject(stream, streamDecoderState));
+            assertEquals(0, stream.available());
+        } else {
+            final MapTypeDecoder result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                matchCount.incrementAndGet();
+                matchedValue.set(v);
+            });
+            assertEquals("after-map", decoder.readObject(buffer, decoderState));
+            assertFalse(buffer.isReadable());
+        }
+
+        assertEquals(1, matchCount.get());
+        assertEquals("accented-value", matchedValue.get());
+    }
+
+    @Test
+    public void testScanEncodedMapCanMatchKeyBytesBeyondEncodedMapForOversizedKeyEntry() throws IOException {
+        doTestScanEncodedMapCanMatchKeyBytesBeyondEncodedMapForOversizedKeyEntry(false);
+    }
+
+    @Test
+    public void testScanEncodedMapCanMatchKeyBytesBeyondEncodedMapForOversizedKeyEntryFromStream() throws IOException {
+        doTestScanEncodedMapCanMatchKeyBytesBeyondEncodedMapForOversizedKeyEntry(true);
+    }
+
+    private void doTestScanEncodedMapCanMatchKeyBytesBeyondEncodedMapForOversizedKeyEntry(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        // Malformed map whose only declared key entry claims a body size larger than
+        // the encoded size of the map itself. The claimed key bytes spill out of the map
+        // and complete the sought key using bytes of the data that follows the map.
+        //
+        // Entry containment within the encoded map cannot be verified while the key bytes
+        // are matched (the stream form has no reliable view of the remaining bytes) so a
+        // match sourced from beyond the map can be reported before the scan fails. The
+        // scan itself must fail because the encoded entries exceeded the encoded size of
+        // the map: the buffer form detects the read position overrun once the scan loop
+        // ends, the stream form fails when the malformed encodings reach past the data.
+        buffer.writeByte(EncodingCodes.MAP8);
+        buffer.writeByte((byte) 5);  // Size: count byte plus the 4 following entry bytes
+        buffer.writeByte((byte) 4);  // Count: 2 key/value pairs
+        buffer.writeByte(EncodingCodes.STR8);
+        buffer.writeByte((byte) 6);  // Key claims a 6 byte body, only 2 map bytes remain
+        buffer.writeByte((byte) 'B');
+        buffer.writeByte((byte) 'B');
+
+        // End of the encoded map, the following bytes belong to another encoded value.
+        buffer.writeBytes("BBBB".getBytes(StandardCharsets.US_ASCII));
+        buffer.writeByte(EncodingCodes.STR8);
+        buffer.writeByte((byte) 1);
+        buffer.writeByte((byte) 'x');
+        buffer.writeByte(EncodingCodes.BOOLEAN_TRUE);
+
+        final Collection<String> searchDomain = new ArrayList<>();
+        searchDomain.add("BBBBBB");
+
+        final AtomicBoolean matchFound = new AtomicBoolean();
+        final ProtonScanningContext<String> context = ProtonScanningContext.createStringScanContext(searchDomain);
+
+        if (fromStream) {
+            final InputStream stream = new ProtonBufferInputStream(buffer);
+            final MapTypeDecoder result = (MapTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            try {
+                result.scanKeys(stream, streamDecoderState, context, (k, v) -> {
+                    matchFound.set(true);
+                });
+                fail("Should have thrown as the encoded entries exceeded the map indicated size.");
+            } catch (DecodeException | DecodeEOFException ex) {
+                // Expected, the malformed encodings read beyond the encoded map size
+            }
+        } else {
+            final MapTypeDecoder result = (MapTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            try {
+                result.scanKeys(buffer, decoderState, context, (k, v) -> {
+                    matchFound.set(true);
+                });
+                fail("Should have thrown as the encoded entries exceeded the map indicated size.");
+            } catch (DecodeException | DecodeEOFException ex) {
+                // Expected, the scan read past the encoded size indicated by the map
+            }
+        }
+
+        // A match might occur on the overrun case but the scan should throw from the buffer
+        // and we do best effort on the stream case where relative position is hard to track
+        assertTrue(matchFound.get());
     }
 
     @Test

@@ -85,7 +85,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x40 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "Map encoded count is specified to be greater than the reported encoded size s:(4) c:(4)");
+            "Map encoded count is specified to be greater than or equal to the reported encoded size s:(4) c:(4)");
     }
 
     @Test
@@ -95,7 +95,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x40 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "Map encoded count is specified to be greater than the reported encoded size s:(4) c:(4)");
+            "Map encoded count is specified to be greater than or equal to the reported encoded size s:(4) c:(4)");
     }
 
     @Test

@@ -33,7 +33,6 @@ import org.apache.qpid.protonj2.codec.decoders.ScanningContext;
 import org.apache.qpid.protonj2.codec.decoders.StreamScanningContext;
 import org.apache.qpid.protonj2.types.Symbol;
 import org.apache.qpid.protonj2.types.UnsignedLong;
-import org.apache.qpid.protonj2.types.messaging.ApplicationProperties;
 import org.apache.qpid.protonj2.types.messaging.DeliveryAnnotations;
 
 /**
@@ -122,7 +121,7 @@ public final class DeliveryAnnotationsTypeDecoder extends AbstractDescribedMapTy
     }
 
     /**
-     * Scans through the encoded {@link ApplicationProperties} map looking for keys that match with
+     * Scans through the encoded {@link DeliveryAnnotations} map looking for keys that match with
      * the provided {@link ScanningContext}.  When a match is found the provided match consumer
      * is called with the matched key and the decoded value mapped to that key. When the method
      * returns the caller can assume that all bytes of the encoded DeliveryAnnotations have been
