@@ -23,7 +23,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +31,7 @@ import java.util.function.Consumer;
 import org.apache.qpid.protonj2.buffer.ProtonBuffer;
 import org.apache.qpid.protonj2.buffer.ProtonBufferUtils;
 import org.apache.qpid.protonj2.buffer.impl.ProtonByteArrayBufferAllocator;
+import org.apache.qpid.protonj2.codec.DecodeEOFException;
 import org.apache.qpid.protonj2.codec.DecodeException;
 import org.apache.qpid.protonj2.codec.StreamTypeDecoder;
 import org.apache.qpid.protonj2.codec.TypeDecoder;
@@ -46,19 +46,47 @@ public class ProtonScanningContext<Type> implements ScanningContext<Type>, Strea
 
     private int matches;
 
+    /**
+     * Creates a new scanning context from a single entry and its encoded form
+     *
+     * @param expectedType
+     * 		The expected type the entry should take
+     * @param entry
+     * 		The entry being scanned for
+     * @param encodedEntry
+     * 		The encoded form of the entry being scanned for
+     */
     public ProtonScanningContext(Class<?> expectedType, Type entry, ProtonBuffer encodedEntry) {
-        this.expectedType = expectedType;
-        this.entries = Collections.singletonList(entry);
-        this.encodedEntries = Collections.singletonList(encodedEntry);
+        this.expectedType = Objects.requireNonNull(expectedType);
+        this.entries = List.of(Objects.requireNonNull(entry));
+        this.encodedEntries = List.of(Objects.requireNonNull(encodedEntry));
         this.matched = new boolean[entries.size()];
 
         Arrays.fill(matched, false);
     }
 
+    /**
+     * Creates a new scanning context from a list of entries and their encoded forms
+     * <p>
+     * The caller is responsible for ensuring that no duplicate entries are presented to this
+     * context and if duplicates are present only one match per set of duplicates is ever triggered
+     *
+     * @param expectedType
+     * 		The expected type the entry should take
+     * @param entries
+     * 		The entries being scanned for
+     * @param encodedEntries
+     * 		The encoded form of the entries being scanned for
+     */
     public ProtonScanningContext(Class<?> expectedType, List<Type> entries, List<ProtonBuffer> encodedEntries) {
-        this.expectedType = expectedType;
-        this.entries = entries;
-        this.encodedEntries = encodedEntries;
+        this.expectedType = Objects.requireNonNull(expectedType);
+        this.entries = List.copyOf(Objects.requireNonNull(entries));
+        this.encodedEntries = List.copyOf(Objects.requireNonNull(encodedEntries));
+
+        if (entries.size() != encodedEntries.size()) {
+            throw new IllegalArgumentException("The size of the entries and their encoded forms must be equal");
+        }
+
         this.matched = new boolean[entries.size()];
 
         Arrays.fill(matched, false);
@@ -76,7 +104,7 @@ public class ProtonScanningContext<Type> implements ScanningContext<Type>, Strea
     }
 
     @Override
-    public boolean matches(TypeDecoder<?> typeDecoder, ProtonBuffer candidate, int candidateLength, Consumer<Type> matchConsumer) {
+    public boolean matches(TypeDecoder<?> typeDecoder, ProtonBuffer encodedKey, int encodedKeyLength, Consumer<Type> matchConsumer) {
         if (isComplete() || !expectedType.equals(typeDecoder.getTypeClass())) {
             return false;
         }
@@ -86,8 +114,13 @@ public class ProtonScanningContext<Type> implements ScanningContext<Type>, Strea
                 continue;
             }
 
-            if (ProtonBufferUtils.equals(encodedEntries.get(i), 0, candidate, candidate.getReadOffset(), candidateLength)) {
+            if (encodedKeyLength != encodedEntries.get(i).getReadableBytes()) {
+                continue;
+            }
+
+            if (ProtonBufferUtils.equals(encodedEntries.get(i), 0, encodedKey, encodedKey.getReadOffset(), encodedKeyLength)) {
                 matched[i] = true;
+                matches++;
                 if (matchConsumer != null) {
                     matchConsumer.accept(entries.get(i));
                 }
@@ -101,12 +134,12 @@ public class ProtonScanningContext<Type> implements ScanningContext<Type>, Strea
 
     @Override
     public boolean matches(StreamTypeDecoder<?> typeDecoder, InputStream stream, int encodedSize, Consumer<Type> matchConsumer) {
-        if (!stream.markSupported()) {
-            throw new UnsupportedOperationException("Type scanner requires a stream with mark and reset support");
-        }
-
         if (isComplete() || !expectedType.equals(typeDecoder.getTypeClass())) {
             return false;
+        }
+
+        if (!stream.markSupported()) {
+            throw new UnsupportedOperationException("Type scanner requires a stream with mark and reset support");
         }
 
         try {
@@ -123,7 +156,13 @@ public class ProtonScanningContext<Type> implements ScanningContext<Type>, Strea
                     stream.mark(encodedSize);
                     try {
                         for (int j = 0; j < encodedSize; ++j) {
-                            if (candidate.getByte(j) != stream.read()) {
+                            final int byteRead = stream.read();
+
+                            if (byteRead < 0) {
+                                throw new DecodeEOFException("Reached the end of stream while reading candidate bytes");
+                            }
+
+                            if (candidate.getByte(j) != (byte) byteRead) {
                                 matchFound = false;
                                 break;
                             }
@@ -134,6 +173,7 @@ public class ProtonScanningContext<Type> implements ScanningContext<Type>, Strea
 
                     if (matchFound) {
                         matched[i] = true;
+                        matches++;
                         if (matchConsumer != null) {
                             matchConsumer.accept(entries.get(i));
                         }

@@ -784,6 +784,51 @@ public class ApplicationPropertiesTypeCodecTest extends CodecTestSupport {
     }
 
     @Test
+    public void testScanEncodedNullApplicationPropertiesConsumesEncoding() throws IOException {
+        doTestScanEncodedNullApplicationPropertiesConsumesEncoding(false);
+    }
+
+    @Test
+    public void testScanEncodedNullApplicationPropertiesConsumesEncodingFromStream() throws IOException {
+        doTestScanEncodedNullApplicationPropertiesConsumesEncoding(true);
+    }
+
+    private void doTestScanEncodedNullApplicationPropertiesConsumesEncoding(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        buffer.writeByte((byte) 0); // Described Type Indicator
+        buffer.writeByte(EncodingCodes.SMALLULONG);
+        buffer.writeByte(ApplicationProperties.DESCRIPTOR_CODE.byteValue());
+        buffer.writeByte(EncodingCodes.NULL);
+
+        final Collection<String> searchDomain = new ArrayList<>();
+        searchDomain.add("key-1");
+
+        final AtomicBoolean matchFound = new AtomicBoolean();
+
+        if (fromStream) {
+            final StreamScanningContext<String> context = ApplicationPropertiesTypeDecoder.createStreamScanContext(searchDomain);
+            final InputStream stream = new ProtonBufferInputStream(buffer);
+            final ApplicationPropertiesTypeDecoder result = (ApplicationPropertiesTypeDecoder) streamDecoder.readNextTypeDecoder(stream, streamDecoderState);
+            assertNotNull(result);
+            result.scanProperties(stream, streamDecoderState, context, (k, v) -> {
+                matchFound.set(true);
+            });
+            assertFalse(matchFound.get());
+            assertEquals(0, stream.available());
+        } else {
+            final ScanningContext<String> context = ApplicationPropertiesTypeDecoder.createScanContext(searchDomain);
+            final ApplicationPropertiesTypeDecoder result = (ApplicationPropertiesTypeDecoder) decoder.readNextTypeDecoder(buffer, decoderState);
+            assertNotNull(result);
+            result.scanProperties(buffer, decoderState, context, (k, v) -> {
+                matchFound.set(true);
+            });
+            assertFalse(matchFound.get());
+            assertFalse(buffer.isReadable());
+        }
+    }
+
+    @Test
     public void testDecodeProtectsAgainstArrayOfNullEncodingsForMapBasedTypeArray8() throws IOException {
         doTestDecodeProtectsAgainstArrayOfNullEncodingsForMapBasedType(EncodingCodes.ARRAY8, false);
     }
