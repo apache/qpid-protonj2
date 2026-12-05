@@ -104,7 +104,7 @@ public abstract class AbstractListTypeDecoder extends AbstractPrimitiveTypeDecod
 
             if (Integer.compareUnsigned(size, state.getMaxListSize()) > 0) {
                 throw new DecodeException(String.format(
-                        "List encoded suze is specified to be greater than maximum allowed " +
+                        "List encoded size is specified to be greater than maximum allowed " +
                         "s:(%d) m:(%d)", Integer.toUnsignedLong(size), state.getMaxListSize()));
             }
 
@@ -134,7 +134,7 @@ public abstract class AbstractListTypeDecoder extends AbstractPrimitiveTypeDecod
 
         if (Integer.compareUnsigned(size, state.getMaxListSize()) > 0) {
             throw new DecodeException(String.format(
-                    "List encoded suze is specified to be greater than maximum allowed " +
+                    "List encoded size is specified to be greater than maximum allowed " +
                     "s:(%d) m:(%d)", Integer.toUnsignedLong(size), state.getMaxListSize()));
         }
 

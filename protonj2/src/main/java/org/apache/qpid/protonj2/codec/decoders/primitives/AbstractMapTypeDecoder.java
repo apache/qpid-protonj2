@@ -140,6 +140,12 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
                 final TypeDecoder<?> keyDecoder = state.getDecoder().readNextTypeDecoder(buffer, state);
                 final int keySize = keyDecoder.readSize(buffer, state);
 
+                if (Integer.compareUnsigned(keySize, buffer.getReadableBytes()) > 0) {
+                    throw new DecodeException(String.format(
+                        "Map encoded key size %d is specified to be greater than the amount " +
+                        "of data available (%d)", Integer.toUnsignedLong(keySize), buffer.getReadableBytes()));
+                }
+
                 final boolean matched = context.matches(keyDecoder, buffer, keySize, (key) -> {
                     // Consume the key without decoding.
                     buffer.advanceReadOffset(keySize);
@@ -264,6 +270,12 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
             for (; visited < elementCount && !context.isComplete(); ++visited) {
                 final StreamTypeDecoder<?> keyDecoder = state.getDecoder().readNextTypeDecoder(stream, state);
                 final int keySize = keyDecoder.readSize(stream, state);
+
+                if (Integer.compareUnsigned(keySize, state.getMaxMapSize()) > 0) {
+                    throw new DecodeException(String.format(
+                            "Map encoded key size is specified to be greater than maximum allowed " +
+                            "s:(%d) m:(%d)", Integer.toUnsignedLong(keySize), state.getMaxMapSize()));
+                }
 
                 final boolean matched = context.matches(keyDecoder, stream, keySize, (key) -> {
                     // Consume the key without decoding.

@@ -143,17 +143,18 @@ public final class ProtonEncodings {
      * 		The Symbol value carried in the given String to write
      */
     public static void writeSymbol(ProtonBuffer buffer, String value) {
-        final int symbolBytes = value.length();
+        final byte[] symbolBytes = value.getBytes(StandardCharsets.US_ASCII);
+        final int symbolBytesLen = symbolBytes.length;
 
-        if (symbolBytes <= 255) {
+        if (symbolBytesLen <= 255) {
             buffer.writeByte(EncodingCodes.SYM8);
-            buffer.writeByte((byte) symbolBytes);
+            buffer.writeByte((byte) symbolBytesLen);
         } else {
             buffer.writeByte(EncodingCodes.SYM32);
-            buffer.writeInt(symbolBytes);
+            buffer.writeInt(symbolBytesLen);
         }
 
-        buffer.writeBytes(value.getBytes(StandardCharsets.US_ASCII));
+        buffer.writeBytes(symbolBytes);
     }
 
     /**
@@ -189,8 +190,8 @@ public final class ProtonEncodings {
      * 		The String value to write into the buffer
      */
     public static void writeString(ProtonBuffer buffer, EncoderState state, String value) {
-        // We are pessimistic and assume larger strings will encode
-        // at the max 4 bytes per character instead of calculating
+        // We are pessimistic and assume larger strings will encode beyond what fits in small
+        // string encodings vs performing complete scan of every character in the string
         if (value.length() > 64) {
             buffer.writeByte(EncodingCodes.STR32);
             writeLargeString(buffer, state, value);

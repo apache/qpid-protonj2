@@ -70,15 +70,19 @@ public final class ListTypeEncoder extends AbstractPrimitiveTypeEncoder<List> {
         for (int i = 0; i < size; ++i) {
             final Object entry = value.get(i);
 
-            if (!typeEncoder.getTypeClass().equals(entry.getClass())) {
-                typeEncoder = state.getEncoder().getTypeEncoder(entry);
+            if (entry == null) {
+                NullTypeEncoder.INSTANCE.writeType(buffer, state, null);
+            } else {
+                if (!typeEncoder.getTypeClass().equals(entry.getClass())) {
+                    typeEncoder = state.getEncoder().getTypeEncoder(entry);
 
-                if (typeEncoder == null) {
-                    throw new EncodeException("Cannot find encoder for type " + entry);
+                    if (typeEncoder == null) {
+                        throw new EncodeException("Cannot find encoder for type " + entry);
+                    }
                 }
-            }
 
-            typeEncoder.writeType(buffer, state, entry);
+                typeEncoder.writeType(buffer, state, entry);
+            }
         }
 
         // Move back and write the size

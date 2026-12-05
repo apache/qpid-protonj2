@@ -83,15 +83,15 @@ public abstract class UnknownDescribedTypeDecoder extends AbstractDescribedTypeD
         if (!decoder.isPrimitive()) {
             throw new DecodeException("The described value must be an AMQP primitive type.");
         } else if (((PrimitiveTypeDecoder<?>) decoder).isZeroWidth()) {
-            if (count > state.getMaxZeroWidthArrayElements()) {
+            if (Integer.compareUnsigned(count, state.getMaxZeroWidthArrayElements()) > 0) {
                 throw new DecodeException(String.format(
                     "Array element count %d is specified to be greater than limit for zero sized encoded array types (%d)",
-                    count, state.getMaxZeroWidthArrayElements()));
+                    Integer.toUnsignedLong(count), state.getMaxZeroWidthArrayElements()));
             }
-        }  else if (count > buffer.getReadableBytes()) {
+        }  else if (Integer.compareUnsigned(count, buffer.getReadableBytes()) > 0) {
             throw new DecodeException(String.format(
                 "Array encoded element count %d is specified to be greater than the amount " +
-                "of data available (%d)", count, buffer.getReadableBytes()));
+                "of data available (%d)", Integer.toUnsignedLong(count), buffer.getReadableBytes()));
         }
 
         final UnknownDescribedType[] result = new UnknownDescribedType[count];
@@ -110,15 +110,15 @@ public abstract class UnknownDescribedTypeDecoder extends AbstractDescribedTypeD
         if (!decoder.isPrimitive()) {
             throw new DecodeException("The described value must be an AMQP primitive type.");
         } else if (((PrimitiveTypeDecoder<?>) decoder).isZeroWidth()) {
-            if (count > state.getMaxZeroWidthArrayElements()) {
+            if (Integer.compareUnsigned(count, state.getMaxZeroWidthArrayElements()) > 0) {
                 throw new DecodeException(String.format(
                     "Array element count %d is specified to be greater than limit for zero sized encoded array types (%d)",
-                    count, state.getMaxZeroWidthArrayElements()));
+                    Integer.toUnsignedLong(count), state.getMaxZeroWidthArrayElements()));
             }
-        } else if (count > state.getMaxArraySize()) {
+        } else if (Integer.compareUnsigned(count, state.getMaxArraySize()) > 0) {
             throw new DecodeException(String.format(
                 "Array encoded length %d is specified to be greater than the amount " +
-                "of the configured max array length (%d)", count, state.getMaxArraySize()));
+                "of the configured max array length (%d)", Integer.toUnsignedLong(count), state.getMaxArraySize()));
         }
 
         final UnknownDescribedType[] result = new UnknownDescribedType[count];

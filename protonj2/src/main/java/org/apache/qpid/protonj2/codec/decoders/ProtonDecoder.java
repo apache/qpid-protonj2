@@ -501,7 +501,7 @@ public class ProtonDecoder implements Decoder {
 
         switch (encodingCode) {
             case EncodingCodes.CHAR:
-                return Character.valueOf((char) (buffer.readInt() & 0xffff));
+                return Character.valueOf(CharacterTypeDecoder.INSTANCE.readPrimitiveValue(buffer, state));
             case EncodingCodes.NULL:
                 return null;
             default:
@@ -515,7 +515,7 @@ public class ProtonDecoder implements Decoder {
 
         switch (encodingCode) {
             case EncodingCodes.CHAR:
-                return (char) (buffer.readInt() & 0xffff);
+                return CharacterTypeDecoder.INSTANCE.readPrimitiveValue(buffer, state);
             case EncodingCodes.NULL:
                 return defaultValue;
             default:

@@ -52,12 +52,12 @@ public final class CharacterTypeDecoder extends AbstractPrimitiveTypeDecoder<Cha
 
     @Override
     public Character readValue(ProtonBuffer buffer, DecoderState state) throws DecodeException {
-        return Character.valueOf((char) (buffer.readInt() & 0xffff));
+        return Character.valueOf(readPrimitiveValue(buffer, state));
     }
 
     @Override
     public Character readValue(InputStream stream, StreamDecoderState state) throws DecodeException {
-        return Character.valueOf((char) ProtonStreamUtils.readInt(stream));
+        return Character.valueOf(readPrimitiveValue(stream, state));
     }
 
     /**
@@ -73,7 +73,7 @@ public final class CharacterTypeDecoder extends AbstractPrimitiveTypeDecoder<Cha
      * @throws DecodeException if an error occurs while reading the encoded value.
      */
     public char readPrimitiveValue(ProtonBuffer buffer, DecoderState state) throws DecodeException {
-        return (char) (buffer.readInt() & 0xffff);
+        return validateCharValue(buffer.readInt());
     }
 
     /**
@@ -89,7 +89,7 @@ public final class CharacterTypeDecoder extends AbstractPrimitiveTypeDecoder<Cha
      * @throws DecodeException if an error occurs while reading the encoded value.
      */
     public char readPrimitiveValue(InputStream stream, StreamDecoderState state) throws DecodeException {
-        return (char) ProtonStreamUtils.readInt(stream);
+        return validateCharValue(ProtonStreamUtils.readInt(stream));
     }
 
     @Override
@@ -136,5 +136,23 @@ public final class CharacterTypeDecoder extends AbstractPrimitiveTypeDecoder<Cha
         }
 
         return array;
+    }
+
+    // AMQP char values are Unicode scalar values which excludes the surrogate code points,
+    // and values outside of the BMP cannot be represented by a Java char value at all.
+    private static char validateCharValue(int encodedValue) throws DecodeException {
+        if ((encodedValue & 0xFFFF0000) != 0) {
+            throw new DecodeException(String.format(
+                "Encoded AMQP char value 0x%X cannot be represented as a Java char value", encodedValue));
+        }
+
+        final char value = (char) encodedValue;
+
+        if (Character.isSurrogate(value)) {
+            throw new DecodeException(String.format(
+                "Encoded AMQP char value 0x%X is a Unicode surrogate value and is not a valid AMQP char", encodedValue));
+        }
+
+        return value;
     }
 }

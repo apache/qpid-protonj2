@@ -188,6 +188,102 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
     }
 
     @Test
+    public void testArrayOfArraysOfFloats() throws IOException {
+        doTestArrayOfArraysOfFloats(false);
+    }
+
+    @Test
+    public void testArrayOfArraysOfFloatsFromStream() throws IOException {
+        doTestArrayOfArraysOfFloats(true);
+    }
+
+    private void doTestArrayOfArraysOfFloats(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        final int size = 10;
+
+        float[][] source = new float[2][size];
+        for (int i = 0; i < source.length; ++i) {
+            for (int j = 0; j < source[i].length; ++j) {
+                source[i][j] = 1.1F * ((i * size) + j);
+            }
+        }
+
+        encoder.writeArray(buffer, encoderState, source);
+
+        final Object result;
+        if (fromStream) {
+            InputStream stream = new ProtonBufferInputStream(buffer);
+            result = streamDecoder.readObject(stream, streamDecoderState);
+        } else {
+            result = decoder.readObject(buffer, decoderState);
+        }
+
+        assertNotNull(result);
+        assertTrue(result.getClass().isArray());
+
+        Object[] resultArray = (Object[]) result;
+
+        assertNotNull(resultArray);
+        assertEquals(2, resultArray.length);
+
+        for (int i = 0; i < source.length; ++i) {
+            assertTrue(resultArray[i].getClass().isArray());
+            assertEquals(float.class, resultArray[i].getClass().getComponentType());
+
+            assertArrayEquals(source[i], (float[]) resultArray[i], 0.0F, "Unexpected decoded nested float array");
+        }
+    }
+
+    @Test
+    public void testArrayOfArraysOfChars() throws IOException {
+        doTestArrayOfArraysOfChars(false);
+    }
+
+    @Test
+    public void testArrayOfArraysOfCharsFromStream() throws IOException {
+        doTestArrayOfArraysOfChars(true);
+    }
+
+    private void doTestArrayOfArraysOfChars(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        final int size = 10;
+
+        char[][] source = new char[2][size];
+        for (int i = 0; i < source.length; ++i) {
+            for (int j = 0; j < source[i].length; ++j) {
+                source[i][j] = (char) ('A' + (i * size) + j);
+            }
+        }
+
+        encoder.writeArray(buffer, encoderState, source);
+
+        final Object result;
+        if (fromStream) {
+            InputStream stream = new ProtonBufferInputStream(buffer);
+            result = streamDecoder.readObject(stream, streamDecoderState);
+        } else {
+            result = decoder.readObject(buffer, decoderState);
+        }
+
+        assertNotNull(result);
+        assertTrue(result.getClass().isArray());
+
+        Object[] resultArray = (Object[]) result;
+
+        assertNotNull(resultArray);
+        assertEquals(2, resultArray.length);
+
+        for (int i = 0; i < source.length; ++i) {
+            assertTrue(resultArray[i].getClass().isArray());
+            assertEquals(char.class, resultArray[i].getClass().getComponentType());
+
+            assertArrayEquals(source[i], (char[]) resultArray[i], "Unexpected decoded nested char array");
+        }
+    }
+
+    @Test
     public void testWriteArrayOfArraysStrings() throws IOException {
         testWriteArrayOfArraysStrings(false);
     }
@@ -813,6 +909,30 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
         doEncodeDecodeIntArrayTestImpl(384, true);
     }
 
+    @Test
+    public void testEncodeDecodeIntArray63() throws Throwable {
+        // int array8 largest int array that fits the array8 size
+        doEncodeDecodeIntArrayTestImpl(63, false);
+    }
+
+    @Test
+    public void testEncodeDecodeIntArray64() throws Throwable {
+        // int array32 one larger than the largest array8 int array
+        doEncodeDecodeIntArrayTestImpl(64, false);
+    }
+
+    @Test
+    public void testEncodeDecodeIntArray63FS() throws Throwable {
+        // int array8 largest int array that fits the array8 size
+        doEncodeDecodeIntArrayTestImpl(63, true);
+    }
+
+    @Test
+    public void testEncodeDecodeIntArray64FS() throws Throwable {
+        // int array32 one larger than the largest array8 int array
+        doEncodeDecodeIntArrayTestImpl(64, true);
+    }
+
     private void doEncodeDecodeIntArrayTestImpl(int count, boolean fromStream) throws Throwable {
         ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
         int[] source = createPayloadArrayInts(count);
@@ -820,7 +940,7 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
         try {
             assertEquals(count, source.length, "Unexpected source array length");
 
-            int encodingWidth = count < 63 ? 1 : 4; // less than 63, since each element is 4 bytes, but we also need 1 byte for element count, and (in this case) 1 byte for primitive element type constructor.
+            int encodingWidth = count < 64 ? 1 : 4; // less than 64, since each element is 4 bytes, but we also need 1 byte for element count, and (in this case) 1 byte for primitive element type constructor.
             int elementWidth = 4;
             int arrayPayloadSize =  encodingWidth + 1 + (count * elementWidth); // variable width for element count + byte type descriptor + (number of elements * size)
             int expectedEncodedArraySize = 1 + encodingWidth + arrayPayloadSize; // array type code +  variable width for array size + other encoded payload
@@ -828,7 +948,7 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
             expectedEncodingWrapper.setWriteOffset(0);
 
             // Write the array encoding code, array size, and element count
-            if (count < 254) {
+            if (encodingWidth == 1) {
                 expectedEncodingWrapper.writeByte((byte) 0xE0); // 'array8' type descriptor code
                 expectedEncodingWrapper.writeByte((byte) arrayPayloadSize);
                 expectedEncodingWrapper.writeByte((byte) count);
@@ -917,19 +1037,43 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
     @Test
     public void testEncodeDecodeLongArray10FS() throws Throwable {
         // long array8 less than 128 bytes
-        doEncodeDecodeLongArrayTestImpl(10, false);
+        doEncodeDecodeLongArrayTestImpl(10, true);
     }
 
     @Test
     public void testEncodeDecodeLongArray25FS() throws Throwable {
         // long array8 greater than 128 bytes
-        doEncodeDecodeLongArrayTestImpl(25, false);
+        doEncodeDecodeLongArrayTestImpl(25, true);
     }
 
     @Test
     public void testEncodeDecodeLongArray384FS() throws Throwable {
         // long array32
-        doEncodeDecodeLongArrayTestImpl(384, false);
+        doEncodeDecodeLongArrayTestImpl(384, true);
+    }
+
+    @Test
+    public void testEncodeDecodeLongArray31() throws Throwable {
+        // long array8 largest long array that fits the array8 size
+        doEncodeDecodeLongArrayTestImpl(31, false);
+    }
+
+    @Test
+    public void testEncodeDecodeLongArray32() throws Throwable {
+        // long array32 one larger than the largest array8 long array
+        doEncodeDecodeLongArrayTestImpl(32, false);
+    }
+
+    @Test
+    public void testEncodeDecodeLongArray31FS() throws Throwable {
+        // long array8 largest long array that fits the array8 size
+        doEncodeDecodeLongArrayTestImpl(31, true);
+    }
+
+    @Test
+    public void testEncodeDecodeLongArray32FS() throws Throwable {
+        // long array32 one larger than the largest array8 long array
+        doEncodeDecodeLongArrayTestImpl(32, true);
     }
 
     private void doEncodeDecodeLongArrayTestImpl(int count, boolean fromStream) throws Throwable {
@@ -939,7 +1083,7 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
         try {
             assertEquals(count, source.length, "Unexpected source array length");
 
-            int encodingWidth = count < 31 ? 1 : 4; // less than 31, since each element is 8 bytes, but we also need 1 byte for element count, and (in this case) 1 byte for primitive element type constructor.
+            int encodingWidth = count < 32 ? 1 : 4; // less than 32, since each element is 8 bytes, but we also need 1 byte for element count, and (in this case) 1 byte for primitive element type constructor.
             int elementWidth = 8;
 
             int arrayPayloadSize = encodingWidth + 1 + (count * elementWidth); // variable width for element count + byte type descriptor + (number of elements * size)
@@ -948,7 +1092,7 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
             expectedEncodingWrapper.setWriteOffset(0);
 
             // Write the array encoding code, array size, and element count
-            if (count < 254) {
+            if (encodingWidth == 1) {
                 expectedEncodingWrapper.writeByte((byte) 0xE0); // 'array8' type descriptor code
                 expectedEncodingWrapper.writeByte((byte) arrayPayloadSize);
                 expectedEncodingWrapper.writeByte((byte) count);
@@ -1052,6 +1196,30 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
         doEncodeDecodeFloatArrayTestImpl(384, true);
     }
 
+    @Test
+    public void testEncodeDecodeFloatArray63() throws Throwable {
+        // float array8 largest float array that fits the array8 size
+        doEncodeDecodeFloatArrayTestImpl(63, false);
+    }
+
+    @Test
+    public void testEncodeDecodeFloatArray64() throws Throwable {
+        // float array32 one larger than the largest array8 float array
+        doEncodeDecodeFloatArrayTestImpl(64, false);
+    }
+
+    @Test
+    public void testEncodeDecodeFloatArray63FS() throws Throwable {
+        // float array8 largest float array that fits the array8 size
+        doEncodeDecodeFloatArrayTestImpl(63, true);
+    }
+
+    @Test
+    public void testEncodeDecodeFloatArray64FS() throws Throwable {
+        // float array32 one larger than the largest array8 float array
+        doEncodeDecodeFloatArrayTestImpl(64, true);
+    }
+
     private void doEncodeDecodeFloatArrayTestImpl(int count, boolean fromStream) throws Throwable {
         ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
         float[] source = createPayloadArrayFloats(count);
@@ -1059,14 +1227,14 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
         try {
             assertEquals(count, source.length, "Unexpected source array length");
 
-            int encodingWidth = count < 63 ? 1 : 4; // less than 63, since each element is 4 bytes, but we also need 1 byte for element count, and (in this case) 1 byte for primitive element type constructor.
+            int encodingWidth = count < 64 ? 1 : 4; // less than 64, since each element is 4 bytes, but we also need 1 byte for element count, and (in this case) 1 byte for primitive element type constructor.
             int arrayPayloadSize =  encodingWidth + 1 + (count * 4); // variable width for element count + byte type descriptor + (number of elements * size)
             int expectedEncodedArraySize = 1 + encodingWidth + arrayPayloadSize; // array type code +  variable width for array size + other encoded payload
             ProtonBuffer expectedEncodingWrapper = ProtonBufferAllocator.defaultAllocator().allocate(expectedEncodedArraySize);
             expectedEncodingWrapper.setWriteOffset(0);
 
             // Write the array encoding code, array size, and element count
-            if (count < 254) {
+            if (encodingWidth == 1) {
                 expectedEncodingWrapper.writeByte((byte) 0xE0); // 'array8' type descriptor code
                 expectedEncodingWrapper.writeByte((byte) arrayPayloadSize);
                 expectedEncodingWrapper.writeByte((byte) count);
@@ -1169,6 +1337,30 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
         doEncodeDecodeDoubleArrayTestImpl(384, true);
     }
 
+    @Test
+    public void testEncodeDecodeDoubleArray31() throws Throwable {
+        // double array8 largest double array that fits the array8 size
+        doEncodeDecodeDoubleArrayTestImpl(31, false);
+    }
+
+    @Test
+    public void testEncodeDecodeDoubleArray32() throws Throwable {
+        // double array32 one larger than the largest array8 double array
+        doEncodeDecodeDoubleArrayTestImpl(32, false);
+    }
+
+    @Test
+    public void testEncodeDecodeDoubleArray31FS() throws Throwable {
+        // double array8 largest double array that fits the array8 size
+        doEncodeDecodeDoubleArrayTestImpl(31, true);
+    }
+
+    @Test
+    public void testEncodeDecodeDoubleArray32FS() throws Throwable {
+        // double array32 one larger than the largest array8 double array
+        doEncodeDecodeDoubleArrayTestImpl(32, true);
+    }
+
     private void doEncodeDecodeDoubleArrayTestImpl(int count, boolean fromStream) throws Throwable {
         ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
         double[] source = createPayloadArrayDoubles(count);
@@ -1176,14 +1368,14 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
         try {
             assertEquals(count, source.length, "Unexpected source array length");
 
-            int encodingWidth = count < 31 ? 1 : 4; // less than 31, since each element is 8 bytes, but we also need 1 byte for element count, and (in this case) 1 byte for primitive element type constructor.
+            int encodingWidth = count < 32 ? 1 : 4; // less than 32, since each element is 8 bytes, but we also need 1 byte for element count, and (in this case) 1 byte for primitive element type constructor.
             int arrayPayloadSize =  encodingWidth + 1 + (count * 8); // variable width for element count + byte type descriptor + (number of elements * size)
             int expectedEncodedArraySize = 1 + encodingWidth + arrayPayloadSize; // array type code +  variable width for array size + other encoded payload
             ProtonBuffer expectedEncodingWrapper = ProtonBufferAllocator.defaultAllocator().allocate(expectedEncodedArraySize);
             expectedEncodingWrapper.setWriteOffset(0);
 
             // Write the array encoding code, array size, and element count
-            if (count < 254) {
+            if (encodingWidth == 1) {
                 expectedEncodingWrapper.writeByte((byte) 0xE0); // 'array8' type descriptor code
                 expectedEncodingWrapper.writeByte((byte) arrayPayloadSize);
                 expectedEncodingWrapper.writeByte((byte) count);
@@ -1287,6 +1479,30 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
         doEncodeDecodeCharArrayTestImpl(384, true);
     }
 
+    @Test
+    public void testEncodeDecodeCharArray63() throws Throwable {
+        // char array8 largest char array that fits the array8 size
+        doEncodeDecodeCharArrayTestImpl(63, false);
+    }
+
+    @Test
+    public void testEncodeDecodeCharArray64() throws Throwable {
+        // char array32 one larger than the largest array8 char array
+        doEncodeDecodeCharArrayTestImpl(64, false);
+    }
+
+    @Test
+    public void testEncodeDecodeCharArray63FS() throws Throwable {
+        // char array8 largest char array that fits the array8 size
+        doEncodeDecodeCharArrayTestImpl(63, true);
+    }
+
+    @Test
+    public void testEncodeDecodeCharArray64FS() throws Throwable {
+        // char array32 one larger than the largest array8 char array
+        doEncodeDecodeCharArrayTestImpl(64, true);
+    }
+
     private void doEncodeDecodeCharArrayTestImpl(int count, boolean fromStream) throws Throwable {
         ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
         char[] source = createPayloadArrayChars(count);
@@ -1294,14 +1510,14 @@ public class ArrayTypeCodecTest extends CodecTestSupport {
         try {
             assertEquals(count, source.length, "Unexpected source array length");
 
-            int encodingWidth = count < 63 ? 1 : 4; // less than 63, since each element is 4 bytes, but we also need 1 byte for element count, and (in this case) 1 byte for primitive element type constructor.
+            int encodingWidth = count < 64 ? 1 : 4; // less than 64, since each element is 4 bytes, but we also need 1 byte for element count, and (in this case) 1 byte for primitive element type constructor.
             int arrayPayloadSize =  encodingWidth + 1 + (count * 4); // variable width for element count + byte type descriptor + (number of elements * size)
             int expectedEncodedArraySize = 1 + encodingWidth + arrayPayloadSize; // array type code +  variable width for array size + other encoded payload
             ProtonBuffer expectedEncodingWrapper = ProtonBufferAllocator.defaultAllocator().allocate(expectedEncodedArraySize);
             expectedEncodingWrapper.setWriteOffset(0);
 
             // Write the array encoding code, array size, and element count
-            if (count < 254) {
+            if (encodingWidth == 1) {
                 expectedEncodingWrapper.writeByte((byte) 0xE0); // 'array8' type descriptor code
                 expectedEncodingWrapper.writeByte((byte) arrayPayloadSize);
                 expectedEncodingWrapper.writeByte((byte) count);
