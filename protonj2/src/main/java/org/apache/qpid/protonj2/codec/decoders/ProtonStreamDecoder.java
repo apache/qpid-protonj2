@@ -481,7 +481,7 @@ public final class ProtonStreamDecoder implements StreamDecoder {
 
         switch (encodingCode) {
             case EncodingCodes.CHAR:
-                return Character.valueOf((char) (ProtonStreamUtils.readInt(stream) & 0xFFFF));
+                return Character.valueOf(CharacterTypeDecoder.INSTANCE.readPrimitiveValue(stream, state));
             case EncodingCodes.NULL:
                 return null;
             default:
@@ -495,7 +495,7 @@ public final class ProtonStreamDecoder implements StreamDecoder {
 
         switch (encodingCode) {
             case EncodingCodes.CHAR:
-                return (char) (ProtonStreamUtils.readInt(stream) & 0xFFFF);
+                return CharacterTypeDecoder.INSTANCE.readPrimitiveValue(stream, state);
             case EncodingCodes.NULL:
                 return defaultValue;
             default:

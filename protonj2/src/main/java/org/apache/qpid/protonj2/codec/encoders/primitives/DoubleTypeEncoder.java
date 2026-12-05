@@ -73,7 +73,7 @@ public final class DoubleTypeEncoder extends AbstractPrimitiveTypeEncoder<Double
     }
 
     public void writeArray(ProtonBuffer buffer, EncoderState state, double[] values) {
-        if (values.length < 31) {
+        if (values.length < 32) {
             writeAsArray8(buffer, state, values);
         } else {
             writeAsArray32(buffer, state, values);

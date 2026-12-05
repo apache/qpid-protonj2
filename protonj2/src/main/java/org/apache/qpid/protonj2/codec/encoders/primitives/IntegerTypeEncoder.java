@@ -77,7 +77,7 @@ public final class IntegerTypeEncoder extends AbstractPrimitiveTypeEncoder<Integ
     }
 
     public void writeArray(ProtonBuffer buffer, EncoderState state, int[] values) {
-        if (values.length < 63) {
+        if (values.length < 64) {
             writeAsArray8(buffer, state, values);
         } else {
             writeAsArray32(buffer, state, values);

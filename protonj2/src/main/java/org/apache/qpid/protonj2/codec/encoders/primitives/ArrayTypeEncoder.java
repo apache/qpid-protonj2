@@ -137,13 +137,13 @@ public final class ArrayTypeEncoder implements PrimitiveTypeEncoder<Object> {
                     buffer.writeInt(((long[]) values[i]).length);
                     ((LongTypeEncoder) typeEncoder).writeRawArray(buffer, state, (long[]) values[i]);
                 } else if (componentType == Float.TYPE) {
-                    buffer.writeInt(((Object[]) values[i]).length);
+                    buffer.writeInt(((float[]) values[i]).length);
                     ((FloatTypeEncoder) typeEncoder).writeRawArray(buffer, state, (float[]) values[i]);
                 } else if (componentType == Double.TYPE) {
                     buffer.writeInt(((double[]) values[i]).length);
                     ((DoubleTypeEncoder) typeEncoder).writeRawArray(buffer, state, (double[]) values[i]);
                 } else if (componentType == Character.TYPE) {
-                    buffer.writeInt(((float[]) values[i]).length);
+                    buffer.writeInt(((char[]) values[i]).length);
                     ((CharacterTypeEncoder) typeEncoder).writeRawArray(buffer, state, (char[]) values[i]);
                 } else {
                     throw new IllegalArgumentException(

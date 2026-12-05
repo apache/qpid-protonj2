@@ -783,9 +783,7 @@ public final class ProtonEncoder implements Encoder {
                 // generic described type encoder will work.  We don't use that though for
                 // class lookups as we don't want to allow arrays of polymorphic types.
                 if (encoder == null && instance != null) {
-                    if (encoder == null) {
-                        return unknownTypeEncoder;
-                    }
+                    return unknownTypeEncoder;
                 }
             }
         }

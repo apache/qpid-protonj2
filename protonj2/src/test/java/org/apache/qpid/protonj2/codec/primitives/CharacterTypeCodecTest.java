@@ -449,4 +449,61 @@ public class CharacterTypeCodecTest extends CodecTestSupport {
             assertThrows(DecodeException.class, () -> arrayDecoder.readValue(buffer, decoderState));
         }
     }
+
+    @Test
+    public void testEncodeCharacterWithSurrogateValueThrows() throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        // AMQP char values are Unicode scalar values which excludes the surrogate code points
+        assertThrows(IllegalArgumentException.class,
+            () -> encoder.writeCharacter(buffer, encoderState, Character.valueOf('\uD800')));
+        assertThrows(IllegalArgumentException.class,
+            () -> encoder.writeCharacter(buffer, encoderState, Character.valueOf('\uDC00')));
+        assertThrows(IllegalArgumentException.class,
+            () -> encoder.writeCharacter(buffer, encoderState, Character.valueOf('\uDFFF')));
+    }
+
+    @Test
+    public void testEncodeArrayOfCharactersWithSurrogateValueThrows() throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        assertThrows(IllegalArgumentException.class,
+            () -> encoder.writeArray(buffer, encoderState, new char[] { 'A', '\uD800', 'B' }));
+        assertThrows(IllegalArgumentException.class,
+            () -> encoder.writeArray(buffer, encoderState, new Character[] { Character.valueOf('A'), Character.valueOf('\uDC00') }));
+    }
+
+    @Test
+    public void testDecodeCharacterWithEncodedSurrogateValueFails() throws IOException {
+        testDecodeCharacterWithInvalidEncodedValueFails(0xD800, false);
+    }
+
+    @Test
+    public void testDecodeCharacterWithEncodedSurrogateValueFailsFS() throws IOException {
+        testDecodeCharacterWithInvalidEncodedValueFails(0xD800, true);
+    }
+
+    @Test
+    public void testDecodeCharacterWithEncodedValueAboveCharRangeFails() throws IOException {
+        testDecodeCharacterWithInvalidEncodedValueFails(0x1F600, false);
+    }
+
+    @Test
+    public void testDecodeCharacterWithEncodedValueAboveCharRangeFailsFS() throws IOException {
+        testDecodeCharacterWithInvalidEncodedValueFails(0x1F600, true);
+    }
+
+    private void testDecodeCharacterWithInvalidEncodedValueFails(int encodedValue, boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        buffer.writeByte(EncodingCodes.CHAR);
+        buffer.writeInt(encodedValue);
+
+        if (fromStream) {
+            InputStream stream = new ProtonBufferInputStream(buffer);
+            assertThrows(DecodeException.class, () -> streamDecoder.readCharacter(stream, streamDecoderState));
+        } else {
+            assertThrows(DecodeException.class, () -> decoder.readCharacter(buffer, decoderState));
+        }
+    }
 }

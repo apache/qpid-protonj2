@@ -73,7 +73,7 @@ public final class FloatTypeEncoder extends AbstractPrimitiveTypeEncoder<Float> 
     }
 
     public void writeArray(ProtonBuffer buffer, EncoderState state, float[] values) {
-        if (values.length < 63) {
+        if (values.length < 64) {
             writeAsArray8(buffer, state, values);
         } else {
             writeAsArray32(buffer, state, values);

@@ -35,12 +35,17 @@ public final class CharacterTypeEncoder extends AbstractPrimitiveTypeEncoder<Cha
 
     @Override
     public void writeType(ProtonBuffer buffer, EncoderState state, Character value) {
+        checkValidCharValue(value.charValue());
         buffer.writeByte(EncodingCodes.CHAR);
         buffer.writeInt(value.charValue() & 0xffff);
     }
 
     @Override
     public void writeRawArray(ProtonBuffer buffer, EncoderState state, Object[] values) {
+        for (Object charValue : values) {
+            checkValidCharValue(((Character) charValue).charValue());
+        }
+
         buffer.writeByte(EncodingCodes.CHAR);
         for (Object charValue : values) {
             buffer.writeInt(((Character) charValue).charValue() & 0xffff);
@@ -48,6 +53,10 @@ public final class CharacterTypeEncoder extends AbstractPrimitiveTypeEncoder<Cha
     }
 
     public void writeRawArray(ProtonBuffer buffer, EncoderState state, char[] values) {
+        for (char charValue : values) {
+            checkValidCharValue(charValue);
+        }
+
         buffer.writeByte(EncodingCodes.CHAR);
         for (char charValue : values) {
             buffer.writeInt(charValue & 0xffff);
@@ -55,7 +64,11 @@ public final class CharacterTypeEncoder extends AbstractPrimitiveTypeEncoder<Cha
     }
 
     public void writeArray(ProtonBuffer buffer, EncoderState state, char[] values) {
-        if (values.length < 63) {
+        for (char charValue : values) {
+            checkValidCharValue(charValue);
+        }
+
+        if (values.length < 64) {
             writeAsArray8(buffer, state, values);
         } else {
             writeAsArray32(buffer, state, values);
@@ -98,5 +111,14 @@ public final class CharacterTypeEncoder extends AbstractPrimitiveTypeEncoder<Cha
         }
 
         buffer.setInt(startIndex, (int) writeSize);
+    }
+
+    // AMQP char values are Unicode scalar values which excludes the surrogate code points
+    // that Java uses to pair up into the code points of the supplementary character planes.
+    private static void checkValidCharValue(char value) {
+        if (Character.isSurrogate(value)) {
+            throw new IllegalArgumentException(
+                "Cannot encode Unicode surrogate char value as AMQP char type: U+" + Integer.toHexString(value & 0xFFFF));
+        }
     }
 }

@@ -402,6 +402,42 @@ public class ListTypeCodecTest extends CodecTestSupport {
     }
 
     @Test
+    public void testEncodeDecodeListWithNullEntries() throws IOException {
+        testEncodeDecodeListWithNullEntries(false);
+    }
+
+    @Test
+    public void testEncodeDecodeListWithNullEntriesFS() throws IOException {
+        testEncodeDecodeListWithNullEntries(true);
+    }
+
+    private void testEncodeDecodeListWithNullEntries(boolean fromStream) throws IOException {
+        ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate();
+
+        List<Object> list = new ArrayList<>();
+        list.add(null);
+        list.add("queue:work");
+        list.add(null);
+        list.add(Symbol.valueOf("symbol-value"));
+        list.add(UnsignedInteger.valueOf(1));
+        list.add(null);
+
+        encoder.writeList(buffer, encoderState, list);
+
+        final List<Object> result;
+        if (fromStream) {
+            InputStream stream = new ProtonBufferInputStream(buffer);
+            result = streamDecoder.readList(stream, streamDecoderState);
+        } else {
+            result = decoder.readList(buffer, decoderState);
+        }
+
+        assertNotNull(result);
+        assertEquals(list, result, "Null entries should survive the encoding and decoding");
+        assertEquals(0, buffer.getReadableBytes(), "All encoded bytes should be consumed by the read");
+    }
+
+    @Test
     public void testDecodeFailsEarlyOnInvalidLengthList8() throws Exception {
         ProtonBuffer buffer = ProtonBufferAllocator.defaultAllocator().allocate(16).implicitGrowthLimit(16);
 
