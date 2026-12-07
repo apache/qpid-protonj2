@@ -621,6 +621,8 @@ public final class ClientConnection implements Connection {
 
     private void handleLocalOpen(org.apache.qpid.protonj2.engine.Connection connection) {
         if (options.openTimeout() > 0) {
+            final ClientFuture<Connection> openFuture = this.openFuture;
+
             executor.schedule(() -> {
                 if (!openFuture.isDone()) {
                     // Ensure a close write is attempted and then force failure regardless
@@ -748,8 +750,12 @@ public final class ClientConnection implements Connection {
                 }
             });
 
-            LOG.info("Connection {} interrupted to server: {}:{}", getId(), transport.getHost(), transport.getPort());
-            submitDisconnectionEvent(options.interruptedHandler(), transport.getHost(), transport.getPort(), failureCause);
+            if (transport != null) {
+                LOG.info("Connection {} interrupted to server: {}:{}", getId(), transport.getHost(), transport.getPort());
+                submitDisconnectionEvent(options.interruptedHandler(), transport.getHost(), transport.getPort(), failureCause);
+            } else {
+                LOG.info("Connection {} failed before establishment.", getId());
+            }
 
             // Replace the future if complete so any new callers who try and get connection
             // properties or other data have to wait and get the result of a completed reconnect.

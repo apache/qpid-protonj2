@@ -18,7 +18,9 @@ package org.apache.qpid.protonj2.client.impl;
 
 import static org.hamcrest.Matchers.any;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -33,6 +35,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.apache.qpid.protonj2.client.Client;
 import org.apache.qpid.protonj2.client.Connection;
 import org.apache.qpid.protonj2.client.ConnectionOptions;
+import org.apache.qpid.protonj2.client.Message;
 import org.apache.qpid.protonj2.client.Receiver;
 import org.apache.qpid.protonj2.client.Sender;
 import org.apache.qpid.protonj2.client.SenderOptions;
@@ -1042,6 +1045,75 @@ public class ReconnectTest extends ImperativeClientTestCase {
             connection.closeAsync();
 
             finalPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testConnectionDefaultSenderRecreatedWhenDefaultSenderNeverOpenedBeforeConnectionDropped() throws Exception {
+        try (ProtonTestServer firstPeer = new ProtonTestServer();
+             ProtonTestServer finalPeer = new ProtonTestServer()) {
+
+            // The first peer never responds to the connection Open so the lazily created default
+            // sender is never opened and remains pending on the session instance that is discarded
+            // when the connection is dropped before it can ever be recovered.
+            firstPeer.expectSASLAnonymousConnect();
+            firstPeer.expectOpen();
+            firstPeer.expectBegin().optional();
+            firstPeer.start();
+
+            // The final peer fully recovers the connection and its default session, it then serves
+            // the attach of the new anonymous sender that the next connection level request should
+            // have created when the previously created default sender was orphaned by the drop.
+            final CountDownLatch connectionRecovered = new CountDownLatch(1);
+
+            finalPeer.expectSASLAnonymousConnect();
+            finalPeer.expectOpen().respond().withOfferedCapabilities("ANONYMOUS-RELAY");
+            finalPeer.execute(() -> connectionRecovered.countDown()).queue();
+            finalPeer.expectBegin().respond();
+            finalPeer.expectAttach().ofSender().respond();
+            finalPeer.remoteFlow().withLinkCredit(1).queue();
+            finalPeer.expectTransfer().withMessage().withValue("Hello World");
+            finalPeer.start();
+
+            final URI primaryURI = firstPeer.getServerURI();
+            final URI backupURI = finalPeer.getServerURI();
+
+            ConnectionOptions options = new ConnectionOptions();
+            options.reconnectOptions().reconnectEnabled(true);
+            options.reconnectOptions().reconnectDelay(10);
+            options.reconnectOptions().useReconnectBackOff(false);
+            options.reconnectOptions().addReconnectLocation(backupURI.getHost(), backupURI.getPort());
+
+            Client container = Client.create();
+            Connection connection = container.connect(primaryURI.getHost(), primaryURI.getPort(), options);
+
+            // The connection open is never answered so this default sender is created in the
+            // deferred state and can never be opened by the session it was attached to.
+            Sender defaultSender = connection.defaultSender();
+            assertFalse(defaultSender.openFuture().isDone(),
+                        "Default sender should not be open while the connection open is pending");
+
+            firstPeer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            firstPeer.dropConnection();
+
+            assertTrue(connectionRecovered.await(10, TimeUnit.SECONDS), "Client did not recover the connection to the backup peer");
+            connection.openFuture().get(5, TimeUnit.SECONDS);
+
+            try {
+                assertSame(defaultSender, connection.defaultSender());
+                // After reconnect the default sender should be recreated and should be usable
+                connection.defaultSender().openFuture().get(5, TimeUnit.SECONDS);
+                connection.defaultSender().send(Message.create("Hello World"));
+            } catch (Exception error) {
+                fail("Failed getting connection default sender after reconnect: " + error);
+            }
+
+            finalPeer.waitForScriptToComplete(3, TimeUnit.SECONDS);
+            finalPeer.expectClose().respond();
+
+            connection.closeAsync().get(5, TimeUnit.SECONDS);
+
+            finalPeer.waitForScriptToComplete(3, TimeUnit.SECONDS);
         }
     }
 

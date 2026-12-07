@@ -289,7 +289,7 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
         }
     }
 
-    final LinkType open() {
+    final LinkType init() {
         protonLink().localOpenHandler(this::handleLocalOpen)
                     .localCloseHandler(this::handleLocalCloseOrDetach)
                     .localDetachHandler(this::handleLocalCloseOrDetach)
@@ -298,6 +298,12 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
                     .detachHandler(this::handleRemoteCloseOrDetach)
                     .parentEndpointClosedHandler(this::handleParentEndpointClosed)
                     .engineShutdownHandler(this::handleEngineShutdown);
+
+        return self();
+    }
+
+    final LinkType open() {
+        init();
 
         protonLink().open();
 
@@ -310,6 +316,8 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
         linkSpecificLocalOpenHandler();
 
         if (options.openTimeout() > 0) {
+            final ClientFuture<LinkType> openFuture = this.openFuture;
+
             executor.schedule(() -> {
                 if (!openFuture.isDone()) {
                     immediateLinkShutdown(new ClientOperationTimedOutException("Link open timed out waiting for remote to respond"));
@@ -407,7 +415,6 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
 
     protected final void handleEngineShutdown(Engine engine) {
         if (!isDynamic() && !session.isClosed() && !isClosed() && !protonLink().isLocallyClosed() && !session.getConnection().getEngine().isShutdown()) {
-
             // Replace the future if complete so any new callers who try and get connection
             // properties or other data have to wait and get the result of a completed reconnect.
             if (openFuture.isComplete()) {

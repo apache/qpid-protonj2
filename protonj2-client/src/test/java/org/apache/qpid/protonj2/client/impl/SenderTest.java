@@ -66,6 +66,7 @@ import org.apache.qpid.protonj2.client.exceptions.ClientLinkRemotelyClosedExcept
 import org.apache.qpid.protonj2.client.exceptions.ClientOperationTimedOutException;
 import org.apache.qpid.protonj2.client.exceptions.ClientResourceRemotelyClosedException;
 import org.apache.qpid.protonj2.client.exceptions.ClientSendTimedOutException;
+import org.apache.qpid.protonj2.client.exceptions.ClientSessionRemotelyClosedException;
 import org.apache.qpid.protonj2.client.exceptions.ClientUnsupportedOperationException;
 import org.apache.qpid.protonj2.client.impl.ClientDeliveryState.ClientRejected;
 import org.apache.qpid.protonj2.client.test.ImperativeClientTestCase;
@@ -3074,6 +3075,70 @@ public class SenderTest extends ImperativeClientTestCase {
 
             assertNotNull(defaultSender1);
             assertNotSame(defaultSender1, defaultSender2);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectClose().respond();
+
+            connection.close();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testDefaultSenderRecreatedOnNextUseIfDefaultSessionRemotelyClosedDuringPendingSenderOpen() throws Exception {
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            // Fail the session begin before an answer to the remote sends a response to the link
+            // attach for the anonymous sender we are going to open.
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().withDesiredCapabilities(ClientConstants.ANONYMOUS_RELAY.toString())
+                             .respond()
+                             .withOfferedCapabilities(ClientConstants.ANONYMOUS_RELAY.toString());
+            peer.expectBegin().respond();
+            peer.expectAttach().ofSender();
+            peer.remoteEnd().withErrorCondition(AmqpError.RESOURCE_DELETED.toString(), "Session was deleted").queue();
+            peer.expectEnd();
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Sender test started, peer listening on: {}", remoteURI);
+
+            Client container = Client.create();
+            Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            connection.openFuture().get(10, TimeUnit.SECONDS);
+
+            final Sender defaultSender1 = connection.defaultSender();
+            assertNotNull(defaultSender1);
+
+            // The session is closed by the remote before it could ever answer the attach so the
+            // pending sender open must be failed rather than being left open forever.
+            try {
+                defaultSender1.openFuture().get(10, TimeUnit.SECONDS);
+                fail("Default sender open should have failed when its parent session was remotely closed.");
+            } catch (ExecutionException expected) {
+                assertTrue(expected.getCause() instanceof ClientSessionRemotelyClosedException,
+                           "Expected open to fail with session closed error but got: " + expected.getCause());
+            }
+
+            // The same process as before should happen once we have the remote end for the session
+            // the connection should create a session and an anonymous relay sender which we will
+            // attach successfully this time.
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectBegin().respond();
+            peer.expectAttach().ofSender().respond();
+
+            final Sender defaultSender2 = connection.defaultSender();
+            assertNotNull(defaultSender2);
+            assertNotSame(defaultSender1, defaultSender2);
+            defaultSender2.openFuture().get(10, TimeUnit.SECONDS);
+
+            try {
+                defaultSender1.send(Message.create("Hello World"));
+                fail("Send should have failed when the sender parent session was remotely closed.");
+            } catch (ClientSessionRemotelyClosedException expected) {
+                // Expected send to throw indicating that the senders session was closed.
+            }
 
             peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
             peer.expectClose().respond();
