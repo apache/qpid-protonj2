@@ -417,7 +417,7 @@ public class ClientSession implements Session {
             connection.checkAnonymousRelaySupported();
             return (ClientSender) senderBuilder.anonymousSender(senderOptions).open();
         } else {
-            return senderBuilder.anonymousSender(senderOptions);
+            return (ClientSender) senderBuilder.anonymousSender(senderOptions).init();
         }
     }
 
@@ -549,6 +549,8 @@ public class ClientSession implements Session {
 
     private void handleLocalOpen(org.apache.qpid.protonj2.engine.Session session) {
         if (options.openTimeout() > 0) {
+            final ClientFuture<Session> openFuture = this.openFuture;
+
             serializer.schedule(() -> {
                 if (!openFuture.isDone()) {
                     immediateSessionShutdown(new ClientOperationTimedOutException("Session open timed out waiting for remote to respond"));
