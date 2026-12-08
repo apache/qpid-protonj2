@@ -262,7 +262,7 @@ public abstract class AbstractDescribedMapTypeDecoder<D, K> extends AbstractDesc
         if (Integer.compareUnsigned(size, state.getMaxMapSize()) > 0) {
             throw new DecodeException(String.format(
                 "Map encoded size is specified to be greater than the configured maximum " +
-                "map size allowed s:(%d) c:(%d)", Integer.toUnsignedLong(size), state.getMaxMapSize()));
+                "map size allowed s:(%d) m:(%d)", Integer.toUnsignedLong(size), state.getMaxMapSize()));
         }
 
         final int count = decoder.readCount(stream, state);

@@ -2801,6 +2801,112 @@ class StreamReceiverTest extends ImperativeClientTestCase {
     }
 
     @Test
+    public void testReadOfConsecutiveEmptyDataBodySectionsCompletesWithoutError() throws Exception {
+        // Two Data sections each carrying an empty Binary, so the body stream moves from one zero
+        // length section straight to the next and then finds nothing more in the delivery.
+        final byte[] payload = createEncodedMessage(new Data(new byte[0]), new Data(new byte[0]));
+
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().withRole(Role.RECEIVER.getValue()).respond();
+            peer.expectFlow();
+            peer.remoteTransfer().withHandle(0)
+                                 .withDeliveryId(0)
+                                 .withDeliveryTag(new byte[] { 1 })
+                                 .withMore(false)
+                                 .withMessageFormat(0)
+                                 .withPayload(payload).queue();
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            final Client container = Client.create();
+            final Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            final StreamReceiverOptions options = new StreamReceiverOptions().autoAccept(false);
+            final StreamReceiver receiver = connection.openStreamReceiver("test-queue", options);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectDetach().respond();
+            peer.expectEnd().respond();
+            peer.expectClose().respond();
+
+            final StreamDelivery delivery = receiver.receive();
+            final InputStream bodyStream = delivery.message().body();
+
+            // End of the delivery with no bytes left in the section it landed on is the end of the
+            // body, not a truncated section, so the reads must report EOF rather than an error.
+            assertEquals(-1, bodyStream.read());
+            assertEquals(-1, bodyStream.read());
+
+            assertEquals(-1, bodyStream.read(new byte[8], 0, 8));
+            assertEquals(0, bodyStream.readAllBytes().length);
+            assertEquals(0, bodyStream.skip(8));
+
+            receiver.close();
+            connection.close();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testSkipAtEndOfMessageBodyReturnsZero() throws Exception {
+        final byte[] payload = createEncodedMessage(new Data(new byte[] { 1, 2, 3 }));
+
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().withRole(Role.RECEIVER.getValue()).respond();
+            peer.expectFlow();
+            peer.remoteTransfer().withHandle(0)
+                                 .withDeliveryId(0)
+                                 .withDeliveryTag(new byte[] { 1 })
+                                 .withMore(false)
+                                 .withMessageFormat(0)
+                                 .withPayload(payload).queue();
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            final Client container = Client.create();
+            final Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            final StreamReceiverOptions options = new StreamReceiverOptions().autoAccept(false);
+            final StreamReceiver receiver = connection.openStreamReceiver("test-queue", options);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectDetach().respond();
+            peer.expectEnd().respond();
+            peer.expectClose().respond();
+
+            final StreamDelivery delivery = receiver.receive();
+            final InputStream bodyStream = delivery.message().body();
+
+            final byte[] target = new byte[3];
+
+            assertEquals(3, bodyStream.read(target, 0, target.length));
+            assertArrayEquals(new byte[] { 1, 2, 3 }, target);
+
+            // The body is fully consumed and not truncated. The skip contract has no negative
+            // return value, a zero meaning nothing was skipped, so a further skip must report 0
+            // rather than -1 which callers such as skipNBytes treat as an invalid stream state.
+            assertEquals(0, bodyStream.skip(4));
+            assertEquals(0, bodyStream.skip(4));
+
+            receiver.close();
+            connection.close();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     public void testStreamDeliveryHandlesInvalidPropertiesEncoding() throws Exception {
         final byte[] payload = createInvalidPropertiesEncoding();
 
@@ -4241,6 +4347,172 @@ class StreamReceiverTest extends ImperativeClientTestCase {
         }
     }
 
+    @Test
+    public void testSingleByteReadOfDataBodySectionsWithEmptyMiddleSectionReadsOnlyBodyBytes() throws Exception {
+        final Map<Symbol, Object> footerValues = new HashMap<>();
+        footerValues.put(Symbol.getSymbol("trailer"), 42);
+
+        // The body carries an empty Data section between two filled ones, and the message ends with
+        // a Footer, so reading the body a byte at a time must not mistake the encoding of the section
+        // that follows the empty one for body bytes.
+        final byte[] payload = createEncodedMessage(new Data(new byte[] { 1, 2, 3 }), new Data(new byte[0]),
+                                                    new Data(new byte[] { 4, 5, 6 }), new Footer(footerValues));
+
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().withRole(Role.RECEIVER.getValue()).respond();
+            peer.expectFlow();
+            peer.remoteTransfer().withHandle(0)
+                                 .withDeliveryId(0)
+                                 .withDeliveryTag(new byte[] { 1 })
+                                 .withMore(false)
+                                 .withMessageFormat(0)
+                                 .withPayload(payload).queue();
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            final Client container = Client.create();
+            final Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            final StreamReceiverOptions options = new StreamReceiverOptions().autoAccept(false);
+            final StreamReceiver receiver = connection.openStreamReceiver("test-queue", options);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectDetach().respond();
+            peer.expectEnd().respond();
+            peer.expectClose().respond();
+
+            final StreamDelivery delivery = receiver.receive();
+            final StreamReceiverMessage message = delivery.message();
+            final InputStream bodyStream = message.body();
+
+            for (int expectedByte = 1; expectedByte <= 6; expectedByte++) {
+                assertEquals(expectedByte, bodyStream.read());
+            }
+
+            assertEquals(-1, bodyStream.read());
+            assertEquals(-1, bodyStream.read());
+
+            // The body stream consumed exactly the two Data section payloads which means the Footer
+            // is still present in the delivery and can be read now the body is fully consumed.
+            assertTrue(message.hasFooters(), "Footer of the message should still be readable");
+
+            receiver.close();
+            connection.close();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testSkipOfNegativeSizeReturnsZeroAndLeavesBodyReadable() throws Exception {
+        final byte[] payload = createEncodedMessage(new Data(new byte[] { 1, 2, 3 }));
+
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().withRole(Role.RECEIVER.getValue()).respond();
+            peer.expectFlow();
+            peer.remoteTransfer().withHandle(0)
+                                 .withDeliveryId(0)
+                                 .withDeliveryTag(new byte[] { 1 })
+                                 .withMore(false)
+                                 .withMessageFormat(0)
+                                 .withPayload(payload).queue();
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            final Client container = Client.create();
+            final Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            final StreamReceiverOptions options = new StreamReceiverOptions().autoAccept(false);
+            final StreamReceiver receiver = connection.openStreamReceiver("test-queue", options);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectDetach().respond();
+            peer.expectEnd().respond();
+            peer.expectClose().respond();
+
+            final StreamDelivery delivery = receiver.receive();
+            final InputStream bodyStream = delivery.message().body();
+
+            // The InputStream skip contract states that a negative amount skips no bytes and returns
+            // zero, as does a zero amount, neither of which is an error even though neither makes any
+            // progress within the current body section.
+            assertEquals(0, bodyStream.skip(-1));
+            assertEquals(0, bodyStream.skip(0));
+
+            final byte[] target = new byte[3];
+
+            assertEquals(3, bodyStream.read(target, 0, target.length));
+            assertArrayEquals(new byte[] { 1, 2, 3 }, target);
+
+            receiver.close();
+            connection.close();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testSkipAcrossEmptyDataBodySectionContinuesIntoNextSection() throws Exception {
+        final byte[] payload = createEncodedMessage(new Data(new byte[] { 1, 2, 3 }), new Data(new byte[0]),
+                                                    new Data(new byte[] { 4, 5, 6 }));
+
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().withRole(Role.RECEIVER.getValue()).respond();
+            peer.expectFlow();
+            peer.remoteTransfer().withHandle(0)
+                                 .withDeliveryId(0)
+                                 .withDeliveryTag(new byte[] { 1 })
+                                 .withMore(false)
+                                 .withMessageFormat(0)
+                                 .withPayload(payload).queue();
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            final Client container = Client.create();
+            final Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            final StreamReceiverOptions options = new StreamReceiverOptions().autoAccept(false);
+            final StreamReceiver receiver = connection.openStreamReceiver("test-queue", options);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectDetach().respond();
+            peer.expectEnd().respond();
+            peer.expectClose().respond();
+
+            final StreamDelivery delivery = receiver.receive();
+            final InputStream bodyStream = delivery.message().body();
+
+            // A short skip count is allowed by the contract but stopping at the zero length section
+            // would end the body early for a caller that skips until it is given zero, so the skip
+            // must step over the empty section and report the bytes it actually skipped over.
+            assertEquals(4, bodyStream.skip(4));
+
+            assertEquals(5, bodyStream.read());
+            assertEquals(6, bodyStream.read());
+            assertEquals(-1, bodyStream.read());
+
+            receiver.close();
+            connection.close();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
     @Override
     protected byte[] createEncodedMessageWithZeroWidthArray(int length) {
         if (length > UnsignedByte.MAX_VALUE.intValue()) {
@@ -4395,6 +4667,136 @@ class StreamReceiverTest extends ImperativeClientTestCase {
             peer.expectClose().respond();
 
             connection.closeAsync();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testArrayReadOfDataBodySectionsWithEmptyMiddleSectionReadsOnlyBodyBytes() throws Exception {
+        final Map<Symbol, Object> footerValues = new HashMap<>();
+        footerValues.put(Symbol.getSymbol("trailer"), 42);
+
+        // The body carries an empty Data section between two filled ones, and the message ends with
+        // a Footer, so reading the body into an array must move past the zero length section without
+        // treating the encoding of the section that follows it as body bytes, and without treating the
+        // empty section as the end of the body.
+        final byte[] payload = createEncodedMessage(new Data(new byte[] { 1, 2, 3 }), new Data(new byte[0]),
+                                                    new Data(new byte[] { 4, 5, 6 }), new Footer(footerValues));
+
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().withRole(Role.RECEIVER.getValue()).respond();
+            peer.expectFlow();
+            peer.remoteTransfer().withHandle(0)
+                                 .withDeliveryId(0)
+                                 .withDeliveryTag(new byte[] { 1 })
+                                 .withMore(false)
+                                 .withMessageFormat(0)
+                                 .withPayload(payload).queue();
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            final Client container = Client.create();
+            final Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            final StreamReceiverOptions options = new StreamReceiverOptions().autoAccept(false);
+            final StreamReceiver receiver = connection.openStreamReceiver("test-queue", options);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectDetach().respond();
+            peer.expectEnd().respond();
+            peer.expectClose().respond();
+
+            final StreamDelivery delivery = receiver.receive();
+            final StreamReceiverMessage message = delivery.message();
+            final InputStream bodyStream = message.body();
+
+            // Read up to the end of the filled section that precedes the empty one, the read request
+            // is larger than the remaining body bytes of that section which forces the read to reach
+            // across the empty section into the following one to fill the requested amount.
+            final byte[] target = new byte[5];
+
+            assertEquals(5, bodyStream.read(target, 0, target.length));
+            assertArrayEquals(new byte[] { 1, 2, 3, 4, 5 }, target);
+
+            // The rest of the body, which now is the empty section followed by the single byte that
+            // is left of the last filled section.
+            assertEquals(1, bodyStream.read(target, 0, target.length));
+            assertEquals(6, target[0]);
+
+            // The body is exhausted, the empty section and the end of the last section is the end of
+            // the body and not a truncated section.
+            assertEquals(-1, bodyStream.read(target, 0, target.length));
+            assertEquals(-1, bodyStream.read(target, 0, target.length));
+            assertEquals(0, bodyStream.readAllBytes().length);
+
+            // The body stream consumed exactly the two Data section payloads which means the Footer
+            // is still present in the delivery and can be read now the body is fully consumed.
+            assertTrue(message.hasFooters(), "Footer of the message should still be readable");
+
+            receiver.close();
+            connection.close();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testArrayReadOfMessageBeginningWithEmptyDataBodySectionReadsFollowingSection() throws Exception {
+        // The first body section is empty which means the very first read of the body stream has to
+        // move past a zero length section before any body byte can be returned.
+        final byte[] payload = createEncodedMessage(new Data(new byte[0]), new Data(new byte[] { 1, 2, 3 }),
+                                                    new Data(new byte[0]), new Data(new byte[0]));
+
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().withRole(Role.RECEIVER.getValue()).respond();
+            peer.expectFlow();
+            peer.remoteTransfer().withHandle(0)
+                                 .withDeliveryId(0)
+                                 .withDeliveryTag(new byte[] { 1 })
+                                 .withMore(false)
+                                 .withMessageFormat(0)
+                                 .withPayload(payload).queue();
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            final Client container = Client.create();
+            final Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            final StreamReceiverOptions options = new StreamReceiverOptions().autoAccept(false);
+            final StreamReceiver receiver = connection.openStreamReceiver("test-queue", options);
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+            peer.expectDetach().respond();
+            peer.expectEnd().respond();
+            peer.expectClose().respond();
+
+            final StreamDelivery delivery = receiver.receive();
+            final InputStream bodyStream = delivery.message().body();
+
+            final byte[] target = new byte[4];
+
+            assertEquals(3, bodyStream.read(target, 0, target.length));
+            assertArrayEquals(new byte[] { 1, 2, 3 }, Arrays.copyOf(target, 3));
+
+            // The trailing pair of empty sections is the end of the body, the reads must report that
+            // rather than failing or spinning on the sections that carry no bytes.
+            assertEquals(-1, bodyStream.read(target, 0, target.length));
+            assertEquals(0, bodyStream.readAllBytes().length);
+            assertEquals(0, bodyStream.skip(4));
+
+            receiver.close();
+            connection.close();
 
             peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
         }

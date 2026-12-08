@@ -160,7 +160,7 @@ public abstract class AbstractDescribedListTypeDecoder<V> extends AbstractDescri
 
         if (Integer.compareUnsigned(count, getMaxListElements()) > 0) {
             throw new DecodeException(String.format(
-                "To many elements indicated in the encoded count, maximum %d but got %d",
+                "Too many elements indicated in the encoded count, maximum %d but got %d",
                 getMaxListElements(), Integer.toUnsignedLong(count)));
         }
 
@@ -196,7 +196,7 @@ public abstract class AbstractDescribedListTypeDecoder<V> extends AbstractDescri
         if (Integer.compareUnsigned(size, state.getMaxListSize()) > 0) {
             throw new DecodeException(String.format(
                 "List encoded size is specified to be greater than the configured maximum " +
-                "List size allowed s:(%d) c:(%d)", Integer.toUnsignedLong(size), state.getMaxListSize()));
+                "List size allowed s:(%d) m:(%d)", Integer.toUnsignedLong(size), state.getMaxListSize()));
         }
 
         final int count = listDecoder.readCount(stream, state);
@@ -215,7 +215,7 @@ public abstract class AbstractDescribedListTypeDecoder<V> extends AbstractDescri
 
         if (Integer.compareUnsigned(count, getMaxListElements()) > 0) {
             throw new DecodeException(String.format(
-                "To many elements indicated in the encoded count, maximum %d but got %d",
+                "Too many elements indicated in the encoded count, maximum %d but got %d",
                 getMaxListElements(), Integer.toUnsignedLong(count)));
         }
 

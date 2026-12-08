@@ -75,7 +75,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x40 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "Map encoded size is specified to be greater than the configured maximum map size allowed s:(5) c:(4)");
+            "Map encoded size is specified to be greater than the configured maximum map size allowed s:(5) m:(4)");
     }
 
     @Test
@@ -117,7 +117,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 5 but got 6");
+            "Too many elements indicated in the encoded count, maximum 5 but got 6");
     }
 
     @Test
@@ -127,7 +127,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 5 but got 6");
+            "Too many elements indicated in the encoded count, maximum 5 but got 6");
     }
 
     // Properties Section Tests (Descriptor: 0x73)
@@ -139,7 +139,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 13 but got 14");
+            "Too many elements indicated in the encoded count, maximum 13 but got 14");
     }
 
     @Test
@@ -149,7 +149,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 13 but got 14");
+            "Too many elements indicated in the encoded count, maximum 13 but got 14");
     }
 
     // Received Outcome Tests (Descriptor: 0x23)
@@ -177,7 +177,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 2 but got 3");
+            "Too many elements indicated in the encoded count, maximum 2 but got 3");
     }
 
     @Test
@@ -187,7 +187,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 2 but got 3");
+            "Too many elements indicated in the encoded count, maximum 2 but got 3");
     }
 
     // Rejected Outcome Tests (Descriptor: 0x25)
@@ -198,7 +198,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x03, 0x03, 0x40, 0x00 }; // size (3), count (3), elements...
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 1 but got 3");
+            "Too many elements indicated in the encoded count, maximum 1 but got 3");
     }
 
     @Test
@@ -207,7 +207,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x03, 0x03, 0x40, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 1 but got 3");
+            "Too many elements indicated in the encoded count, maximum 1 but got 3");
     }
 
     // Modified Outcome Tests (Descriptor: 0x27)
@@ -219,7 +219,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 3 but got 4");
+            "Too many elements indicated in the encoded count, maximum 3 but got 4");
     }
 
     @Test
@@ -229,7 +229,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 3 but got 4");
+            "Too many elements indicated in the encoded count, maximum 3 but got 4");
     }
 
     // Source Terminus Tests (Descriptor: 0x28)
@@ -241,7 +241,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 11 but got 12");
+            "Too many elements indicated in the encoded count, maximum 11 but got 12");
     }
 
     @Test
@@ -250,7 +250,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x0D, 0x0C, 0x40, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 11 but got 12");
+            "Too many elements indicated in the encoded count, maximum 11 but got 12");
     }
 
     // Target Terminus Tests (Descriptor: 0x29)
@@ -262,7 +262,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 7 but got 8");
+            "Too many elements indicated in the encoded count, maximum 7 but got 8");
     }
 
     @Test
@@ -272,7 +272,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 7 but got 8");
+            "Too many elements indicated in the encoded count, maximum 7 but got 8");
     }
 
     // Begin Performative Tests (Descriptor: 0x10)
@@ -332,7 +332,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x05, 0x01, (byte) 0xa1, 0x01, 0x41 }; // size (5), count (1), container-id (A).
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "List encoded size is specified to be greater than the configured maximum List size allowed s:(5) c:(4)");
+            "List encoded size is specified to be greater than the configured maximum List size allowed s:(5) m:(4)");
     }
 
     @Test
@@ -361,7 +361,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00 }; // Pad to allow for list count validation
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 10 but got 11");
+            "Too many elements indicated in the encoded count, maximum 10 but got 11");
     }
 
     @Test
@@ -372,7 +372,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00 }; // Pad to allow for list count validation
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 10 but got 11");
+            "Too many elements indicated in the encoded count, maximum 10 but got 11");
     }
 
     @Test
@@ -410,7 +410,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 8 but got 9");
+            "Too many elements indicated in the encoded count, maximum 8 but got 9");
     }
 
     @Test
@@ -420,7 +420,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 8 but got 9");
+            "Too many elements indicated in the encoded count, maximum 8 but got 9");
     }
 
     // Attach Performative Tests (Descriptor: 0x12)
@@ -451,7 +451,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 14 but got 15");
+            "Too many elements indicated in the encoded count, maximum 14 but got 15");
     }
 
     @Test
@@ -461,7 +461,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 14 but got 15");
+            "Too many elements indicated in the encoded count, maximum 14 but got 15");
     }
 
     // Flow Performative Tests (Descriptor: 0x13)
@@ -489,7 +489,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 11 but got 12");
+            "Too many elements indicated in the encoded count, maximum 11 but got 12");
     }
 
     @Test
@@ -499,7 +499,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 11 but got 12");
+            "Too many elements indicated in the encoded count, maximum 11 but got 12");
     }
 
     // Transfer Performative Tests (Descriptor: 0x14)
@@ -527,7 +527,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 11 but got 12");
+            "Too many elements indicated in the encoded count, maximum 11 but got 12");
     }
 
     @Test
@@ -537,7 +537,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 11 but got 12");
+            "Too many elements indicated in the encoded count, maximum 11 but got 12");
     }
 
     // Disposition Performative Tests (Descriptor: 0x15)
@@ -565,7 +565,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 6 but got 7");
+            "Too many elements indicated in the encoded count, maximum 6 but got 7");
     }
 
     @Test
@@ -575,7 +575,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 6 but got 7");
+            "Too many elements indicated in the encoded count, maximum 6 but got 7");
     }
 
     // Detach Performative Tests (Descriptor: 0x16)
@@ -603,7 +603,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 3 but got 4");
+            "Too many elements indicated in the encoded count, maximum 3 but got 4");
     }
 
     @Test
@@ -613,7 +613,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 3 but got 4");
+            "Too many elements indicated in the encoded count, maximum 3 but got 4");
     }
 
     // End Performative Tests (Descriptor: 0x17)
@@ -625,7 +625,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     @Test
@@ -635,7 +635,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     // Close Performative Tests (Descriptor: 0x18)
@@ -647,7 +647,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     @Test
@@ -657,7 +657,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     // Coordinator Performative Tests (Descriptor: 0x30)
@@ -668,7 +668,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x03, 0x02, 0x40, 0x00 }; // size (3), count (2), elements...
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     @Test
@@ -677,7 +677,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x03, 0x02, 0x40, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     // Declare Performative Tests (Descriptor: 0x31)
@@ -688,7 +688,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x03, 0x02, 0x40, 0x00 }; // size (3), count (2), elements...
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     @Test
@@ -697,7 +697,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x03, 0x02, 0x40, 0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     // Discharge Performative Tests (Descriptor: 0x32)
@@ -744,7 +744,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 2 but got 3");
+            "Too many elements indicated in the encoded count, maximum 2 but got 3");
     }
 
     @Test
@@ -754,7 +754,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 2 but got 3");
+            "Too many elements indicated in the encoded count, maximum 2 but got 3");
     }
 
     // Declared Performative Tests (Descriptor: 0x33)
@@ -785,7 +785,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     @Test
@@ -795,7 +795,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     // TransactionalState Performative Tests (Descriptor: 0x34)
@@ -842,7 +842,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 2 but got 3");
+            "Too many elements indicated in the encoded count, maximum 2 but got 3");
     }
 
     @Test
@@ -852,7 +852,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 2 but got 3");
+            "Too many elements indicated in the encoded count, maximum 2 but got 3");
     }
 
     protected void doTestDecoderThrowsExpectedException(byte[] encoding, boolean fromStream, String errorMessage) throws IOException {
@@ -900,7 +900,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestSaslDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     @Test
@@ -910,7 +910,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestSaslDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     // SaslInit Performative Tests (Descriptor: 0x41)
@@ -941,7 +941,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestSaslDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 3 but got 4");
+            "Too many elements indicated in the encoded count, maximum 3 but got 4");
     }
 
     @Test
@@ -951,7 +951,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestSaslDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 3 but got 4");
+            "Too many elements indicated in the encoded count, maximum 3 but got 4");
     }
 
     // SaslChallenge Performative Tests (Descriptor: 0x42)
@@ -982,7 +982,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestSaslDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     @Test
@@ -992,7 +992,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestSaslDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     // SaslResponse Performative Tests (Descriptor: 0x43)
@@ -1023,7 +1023,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00, 0x00 };
 
         doTestSaslDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     @Test
@@ -1033,7 +1033,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestSaslDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 1 but got 2");
+            "Too many elements indicated in the encoded count, maximum 1 but got 2");
     }
 
     // SaslOutcome Performative Tests (Descriptor: 0x44)
@@ -1064,7 +1064,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestSaslDecoderThrowsExpectedException(bytes, false,
-            "To many elements indicated in the encoded count, maximum 2 but got 3");
+            "Too many elements indicated in the encoded count, maximum 2 but got 3");
     }
 
     @Test
@@ -1074,7 +1074,7 @@ public class ProtonDecodersErrorTest extends CodecTestSupport {
                                      0x00 };
 
         doTestSaslDecoderThrowsExpectedException(bytes, true,
-            "To many elements indicated in the encoded count, maximum 2 but got 3");
+            "Too many elements indicated in the encoded count, maximum 2 but got 3");
     }
 
     protected void doTestSaslDecoderThrowsExpectedException(byte[] encoding, boolean fromStream, String errorMessage) throws IOException {

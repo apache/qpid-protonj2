@@ -67,6 +67,8 @@ import org.apache.qpid.protonj2.client.exceptions.ClientLinkRemotelyClosedExcept
 import org.apache.qpid.protonj2.client.exceptions.ClientOperationTimedOutException;
 import org.apache.qpid.protonj2.client.test.ImperativeClientTestCase;
 import org.apache.qpid.protonj2.client.test.Wait;
+import org.apache.qpid.protonj2.codec.DecodeEOFException;
+import org.apache.qpid.protonj2.codec.EncodingCodes;
 import org.apache.qpid.protonj2.test.driver.ProtonTestServer;
 import org.apache.qpid.protonj2.test.driver.codec.messaging.Modified;
 import org.apache.qpid.protonj2.test.driver.codec.messaging.Released;
@@ -77,6 +79,7 @@ import org.apache.qpid.protonj2.types.DescribedType;
 import org.apache.qpid.protonj2.types.UnsignedLong;
 import org.apache.qpid.protonj2.types.messaging.AmqpValue;
 import org.apache.qpid.protonj2.types.messaging.Data;
+import org.apache.qpid.protonj2.types.messaging.MessageAnnotations;
 import org.apache.qpid.protonj2.types.messaging.Section;
 import org.apache.qpid.protonj2.types.transport.AmqpError;
 import org.apache.qpid.protonj2.types.transport.ReceiverSettleMode;
@@ -3757,5 +3760,81 @@ public class ReceiverTest extends ImperativeClientTestCase {
 
             peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
         }
+    }
+
+    @Test
+    public void testCannotReceiveMessageWithTruncatedMessageAnnotations() throws Exception {
+        try (ProtonTestServer peer = new ProtonTestServer()) {
+            peer.expectSASLAnonymousConnect();
+            peer.expectOpen().respond();
+            peer.expectBegin().respond();
+            peer.expectAttach().withRole(Role.RECEIVER.getValue()).respond();
+            peer.expectFlow();
+            peer.start();
+
+            URI remoteURI = peer.getServerURI();
+
+            LOG.info("Test started, peer listening on: {}", remoteURI);
+
+            Client container = Client.create();
+            Connection connection = container.connect(remoteURI.getHost(), remoteURI.getPort());
+            Session session = connection.openSession();
+            Receiver receiver = session.openReceiver("test-queue", new ReceiverOptions().autoAccept(false));
+
+            receiver.openFuture().get();
+
+            final byte[] payload = createTruncatedMessageAnnotationsEncoding();
+
+            peer.remoteTransfer().withHandle(0)
+                                 .withDeliveryId(0)
+                                 .withDeliveryTag(new byte[] { 1 })
+                                 .withMore(false)
+                                 .withMessageFormat(0)
+                                 .withPayload(payload).now();
+
+            peer.expectDisposition().withSettled(true).withState().rejected();
+            peer.expectDetach().respond();
+            peer.expectClose().respond();
+
+            Delivery delivery = receiver.receive();
+            assertNotNull(delivery);
+
+            try {
+                // The encoded Map claims more entries than the delivery carries so the decode
+                // runs out of encoded data while reading the second key / value pair.
+                delivery.message(DecodeOptions.defaultOptions());
+                fail("Should have thrown due to truncated message annotations section");
+            } catch (ClientException e) {
+                assertTrue(e.getCause() instanceof DecodeEOFException);
+
+                delivery.reject("amqp:error", e.getMessage());
+            }
+
+            receiver.closeAsync();
+            connection.closeAsync().get();
+
+            peer.waitForScriptToComplete(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private byte[] createTruncatedMessageAnnotationsEncoding() {
+        final byte[] buffer = new byte[11];
+
+        buffer[0] = 0; // Described Type Indicator
+        buffer[1] = EncodingCodes.SMALLULONG;
+        buffer[2] = MessageAnnotations.DESCRIPTOR_CODE.byteValue();
+        buffer[3] = EncodingCodes.MAP8;
+        buffer[4] = 5; // Encoded size of the Map contents which matches the bytes that follow
+        buffer[5] = 4; // Two key / value pairs are encoded in the Map
+        buffer[6] = EncodingCodes.SYM8;
+        buffer[7] = 1; // Size of the encoded Symbol key
+        buffer[8] = (byte) 'A';
+        buffer[9] = EncodingCodes.UBYTE;
+        buffer[10] = 65;
+
+        // Only one of the two claimed key / value pairs is present which means the decode
+        // of the Map exhausts the encoded data while reading the next Map entry.
+
+        return buffer;
     }
 }

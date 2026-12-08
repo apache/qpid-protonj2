@@ -53,11 +53,11 @@ public final class ProtonStreamDecoderState implements StreamDecoderState {
     private final CharsetDecoder STRING_DECODER = StandardCharsets.UTF_8.newDecoder();
     private final ProtonStreamDecoder decoder;
     private final byte[] decodeCache = new byte[MAX_CHAR_BUFFER_CACHE_SIZE];
-    private final CharBuffer charDecodeChache = CharBuffer.allocate(MAX_CHAR_BUFFER_CACHE_SIZE);
+    private final CharBuffer charDecodeCache = CharBuffer.allocate(MAX_CHAR_BUFFER_CACHE_SIZE);
 
     private int maxDecodeDepth = DEFAULT_MAX_DECODE_DEPTH;
     private UTF8StreamDecoder stringDecoder;
-    private int maxZeroWidthArrayElemets = DEFAULT_MAX_ZERO_WIDTH_ARRAY_ELEMENTS;
+    private int maxZeroWidthArrayElements = DEFAULT_MAX_ZERO_WIDTH_ARRAY_ELEMENTS;
     private int maxStringLength = DEFAULT_MAX_ALLOCATION_LIMIT;
     private int maxArrayLength = DEFAULT_MAX_ALLOCATION_LIMIT;
     private int maxBinaryLength = DEFAULT_MAX_ALLOCATION_LIMIT;
@@ -109,12 +109,12 @@ public final class ProtonStreamDecoderState implements StreamDecoderState {
 
     @Override
     public int getMaxZeroWidthArrayElements() {
-        return maxZeroWidthArrayElemets;
+        return maxZeroWidthArrayElements;
     }
 
     @Override
     public ProtonStreamDecoderState setMaxZeroWidthArrayElements(int maxElements) {
-        this.maxZeroWidthArrayElemets = maxElements;
+        this.maxZeroWidthArrayElements = maxElements;
         return this;
     }
 
@@ -268,7 +268,7 @@ public final class ProtonStreamDecoderState implements StreamDecoderState {
         }
 
         final ByteBuffer byteBuffer = ByteBuffer.wrap(contents, offset, remaining);
-        final CharBuffer out = length > MAX_CHAR_BUFFER_CACHE_SIZE ? CharBuffer.allocate(length) : charDecodeChache.clear();
+        final CharBuffer out = length > MAX_CHAR_BUFFER_CACHE_SIZE ? CharBuffer.allocate(length) : charDecodeCache.clear();
 
         // Pre-populate the ASCII portion we already scanned into the output character buffer
         for (int i = 0; i < offset; i++) {
