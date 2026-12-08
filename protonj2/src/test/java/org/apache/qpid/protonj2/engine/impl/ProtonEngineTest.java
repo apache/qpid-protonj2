@@ -39,6 +39,8 @@ import org.apache.qpid.protonj2.engine.Connection;
 import org.apache.qpid.protonj2.engine.ConnectionState;
 import org.apache.qpid.protonj2.engine.Engine;
 import org.apache.qpid.protonj2.engine.EngineFactory;
+import org.apache.qpid.protonj2.engine.EngineHandler;
+import org.apache.qpid.protonj2.engine.EngineHandlerContext;
 import org.apache.qpid.protonj2.engine.EngineState;
 import org.apache.qpid.protonj2.engine.HeaderEnvelope;
 import org.apache.qpid.protonj2.engine.IncomingDelivery;
@@ -1440,6 +1442,42 @@ public class ProtonEngineTest extends ProtonEngineTestSupport {
 
         peer.waitForScriptToComplete();
 
+        assertNull(failure);
+    }
+
+    @Test
+    public void testEngineStartingDispatchStopsWhenEngineShutdownDuringNotify() throws Exception {
+        Engine engine = EngineFactory.PROTON.createNonSaslEngine();
+        engine.errorHandler(result -> failure = result.failureCause());
+
+        // Handler that shuts the engine down while the engineStarting event is still
+        // being dispatched through the pipeline.
+        engine.pipeline().addFirst("shutdown-on-start", new EngineHandler() {
+            @Override
+            public void engineStarting(EngineHandlerContext context) {
+                context.engine().shutdown();
+            }
+        });
+
+        // Start on a daemon thread so that a pipeline that spins forever dispatching
+        // the engineStarting event cannot block the test JVM from exiting.
+        AtomicBoolean startCompleted = new AtomicBoolean();
+        AtomicReference<Throwable> startError = new AtomicReference<>();
+        Thread starter = new Thread(() -> {
+            try {
+                engine.start();
+                startCompleted.set(true);
+            } catch (Throwable error) {
+                startError.set(error);
+            }
+        }, "Engine-Start-Test-Thread");
+        starter.setDaemon(true);
+        starter.start();
+        starter.join(5_000);
+
+        assertFalse(starter.isAlive(), "possible infinite loop in engine starting event dispatch");
+        assertNull(startError.get());
+        assertTrue(startCompleted.get());
         assertNull(failure);
     }
 }

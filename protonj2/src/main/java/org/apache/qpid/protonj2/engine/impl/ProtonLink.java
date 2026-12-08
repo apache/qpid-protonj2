@@ -183,7 +183,7 @@ public abstract class ProtonLink<L extends Link<L>> extends ProtonEndpoint<L> im
             getCreditState().clearCredit();
             transitionedToLocallyDetached();
             try {
-                engine.checkFailed("Closed called on already failed connection");
+                engine.checkFailed("Detach called on already failed connection");
                 trySyncLocalStateWithRemote();
             } finally {
                 fireLocalDetach();
@@ -203,7 +203,7 @@ public abstract class ProtonLink<L extends Link<L>> extends ProtonEndpoint<L> im
             getCreditState().clearCredit();
             transitionedToLocallyClosed();
             try {
-                engine.checkFailed("Detached called on already failed connection");
+                engine.checkFailed("Close called on already failed connection");
                 trySyncLocalStateWithRemote();
             } finally {
                 fireLocalClose();
