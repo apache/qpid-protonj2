@@ -362,11 +362,11 @@ public final class ClientStreamDelivery extends ClientDeliverable<ClientStreamDe
         public long skip(long amount) throws IOException {
             checkStreamStateIsValid();
 
-            long remaining = amount;
-
             if (amount <= 0) {
                 return 0;
             }
+
+            long remaining = amount;
 
             while (remaining > 0) {
                 if (buffer.isReadable()) {

@@ -16,7 +16,6 @@
  */
 package org.apache.qpid.protonj2.codec.decoders.primitives;
 
-import java.io.IOException;
 import java.io.InputStream;
 
 import org.apache.qpid.protonj2.buffer.ProtonBuffer;
@@ -87,13 +86,7 @@ public abstract class AbstractSymbolTypeDecoder extends AbstractPrimitiveTypeDec
                 "l:(%d) m:(%d)", Integer.toUnsignedLong(length), state.getMaxSymbolSize()));
         }
 
-        final byte[] symbolBytes = new byte[length];
-
-        try {
-            stream.read(symbolBytes);
-        } catch (IOException ex) {
-            throw new DecodeException("Error while reading Symbol payload bytes", ex);
-        }
+        final byte[] symbolBytes = ProtonStreamUtils.readBytes(stream, length);
 
         return getSymbol(ProtonByteArrayBufferAllocator.wrapped(symbolBytes).convertToReadOnly(), false);
     }

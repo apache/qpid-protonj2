@@ -16,7 +16,6 @@
  */
 package org.apache.qpid.protonj2.codec.decoders.primitives;
 
-import java.io.IOException;
 import java.io.InputStream;
 
 import org.apache.qpid.protonj2.buffer.ProtonBuffer;
@@ -142,15 +141,7 @@ public abstract class AbstractBinaryTypeDecoder extends AbstractPrimitiveTypeDec
                 "l:(%d) m:(%d)", Integer.toUnsignedLong(length), state.getMaxBinarySize()));
         }
 
-        final byte[] payload = new byte[length];
-
-        try {
-            stream.read(payload);
-        } catch (IOException ex) {
-            throw new DecodeException("Error while reading Binary payload bytes", ex);
-        }
-
-        return payload;
+        return ProtonStreamUtils.readBytes(stream, length);
     }
 
     @Override

@@ -788,12 +788,16 @@ public final class ClientStreamReceiverMessage implements StreamReceiverMessage 
             checkClosed();
 
             while (true) {
-                if (remainingSectionBytes == 0 && !tryMoveToNextBodySection()) {
-                    return -1;  // Cannot read any further.
-                } else {
-                    remainingSectionBytes--;
-                    return super.read();
+                if (remainingSectionBytes == 0) {
+                    if (!tryMoveToNextBodySection()) {
+                        return -1;  // Cannot read any further.
+                    } else {
+                        continue; // Empty section can be skipped by next loop cycle
+                    }
                 }
+
+                remainingSectionBytes--;
+                return super.read();
             }
         }
 
@@ -804,9 +808,13 @@ public final class ClientStreamReceiverMessage implements StreamReceiverMessage 
             int bytesRead = 0;
 
             while (bytesRead != length) {
-                if (remainingSectionBytes == 0 && !tryMoveToNextBodySection()) {
-                    bytesRead = bytesRead > 0 ? bytesRead : -1;
-                    break; // We are at the end of the body sections
+                if (remainingSectionBytes == 0) {
+                    if (!tryMoveToNextBodySection()) {
+                        bytesRead = bytesRead > 0 ? bytesRead : -1;
+                        break; // We are at the end of the body sections
+                    } else {
+                        continue; // Skip past zero sized body sections
+                    }
                 }
 
                 final int readChunk = (int) Math.min(remainingSectionBytes, length - bytesRead);
@@ -825,12 +833,21 @@ public final class ClientStreamReceiverMessage implements StreamReceiverMessage 
         public long skip(long skipSize) throws IOException {
             checkClosed();
 
-            int bytesSkipped = 0;
+            // The InputStream skip contract has no negative amounts and no negative result, asking
+            // to skip nothing is not an error and simply skips nothing at all.
+            if (skipSize < 0) {
+                return 0;
+            }
+
+            long bytesSkipped = 0;
 
             while (bytesSkipped != skipSize) {
-                if (remainingSectionBytes == 0 && !tryMoveToNextBodySection()) {
-                    bytesSkipped = bytesSkipped > 0 ? bytesSkipped : -1;
-                    break; // We are at the end of the body sections
+                if (remainingSectionBytes == 0) {
+                    if (!tryMoveToNextBodySection()) {
+                        break; // We are at the end of the body sections
+                    } else {
+                        continue; // Skip past zero sized body sections
+                    }
                 }
 
                 final long skipChunk = (int) Math.min(remainingSectionBytes, skipSize - bytesSkipped);
@@ -840,6 +857,8 @@ public final class ClientStreamReceiverMessage implements StreamReceiverMessage 
                 if (actualSkip > 0) {
                     bytesSkipped += actualSkip;
                     remainingSectionBytes -= actualSkip;
+                } else {
+                    break; // The wrapped stream cannot skip any more bytes
                 }
             }
 
