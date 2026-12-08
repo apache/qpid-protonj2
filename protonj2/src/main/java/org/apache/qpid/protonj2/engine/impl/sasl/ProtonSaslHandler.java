@@ -134,7 +134,7 @@ public final class ProtonSaslHandler implements EngineHandler {
     @Override
     public void handleWrite(EngineHandlerContext context, SASLEnvelope frame) {
         if (isDone()) {
-            throw new ProtocolViolationException("Unexpected SASL Performative: SASL processing has yet completed");
+            throw new ProtocolViolationException("Unexpected SASL Performative: SASL processing has not yet completed");
         } else {
             // Delegate to the SASL Context to allow state tracking to be maintained.
             frame.invoke(safeGetSaslContext().saslWriteContext(), context);

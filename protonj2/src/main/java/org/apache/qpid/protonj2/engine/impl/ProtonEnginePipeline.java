@@ -270,6 +270,8 @@ public class ProtonEnginePipeline implements EnginePipeline {
                     break;
                 }
                 current = current.next;
+            } else {
+                break;
             }
         }
         return this;
