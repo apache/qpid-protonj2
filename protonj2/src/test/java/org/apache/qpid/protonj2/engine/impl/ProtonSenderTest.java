@@ -4405,6 +4405,159 @@ public class ProtonSenderTest extends ProtonEngineTestSupport {
     }
 
     @Test
+    public void testRangedDispositionSettlesDeliveriesAfterOneSplitBySessionWindow() throws Exception {
+        Engine engine = EngineFactory.PROTON.createNonSaslEngine();
+        engine.errorHandler(result -> failure = result.failureCause());
+        ProtonTestConnector peer = createTestPeer(engine);
+
+        byte[] large = new byte[1536];
+        Arrays.fill(large, (byte) 64);
+        ProtonBuffer largeBuffer = ProtonBufferAllocator.defaultAllocator().copy(large);
+        byte[] small = new byte[] {0, 1, 2, 3, 4};
+
+        peer.expectAMQPHeader().respondWithAMQPHeader();
+        peer.expectOpen().respond().withContainerId("driver").withMaxFrameSize(1024);
+        peer.expectBegin().respond().withIncomingWindow(1);
+        peer.expectAttach().withRole(Role.SENDER.getValue()).respond();
+        peer.remoteFlow().withDeliveryCount(0)
+                         .withLinkCredit(10)
+                         .withIncomingWindow(1)
+                         .withOutgoingWindow(10)
+                         .withNextIncomingId(0)
+                         .withNextOutgoingId(0).queue();
+        peer.expectTransfer().withDeliveryId(0).withMore(true).withNonNullPayload();
+
+        Connection connection = engine.start().open();
+        Session session = connection.session().open();
+        Sender sender = session.sender("sender-1");
+
+        final List<OutgoingDelivery> remotelySettled = new ArrayList<>();
+        sender.deliveryStateUpdatedHandler(delivery -> {
+            if (delivery.isRemotelySettled()) {
+                remotelySettled.add(delivery);
+            }
+        });
+        sender.open();
+
+        OutgoingDelivery delivery0 = sender.next();
+        delivery0.setTag(new byte[] {0});
+        delivery0.streamBytes(largeBuffer, true);
+
+        assertTrue(delivery0.isPartial());
+        assertTrue(largeBuffer.isReadable());
+        assertFalse(sender.isSendable());
+
+        peer.remoteFlow().withIncomingWindow(100)
+                         .withNextIncomingId(1)
+                         .withLinkCredit(10).now();
+
+        assertTrue(sender.isSendable());
+
+        peer.expectTransfer().withDeliveryId(0).withMore(false).withNonNullPayload();
+        peer.expectTransfer().withDeliveryId(1).withMore(false).withPayload(small);
+        peer.expectTransfer().withDeliveryId(2).withMore(false).withPayload(small);
+
+        delivery0.streamBytes(largeBuffer, true);
+        assertFalse(delivery0.isPartial());
+
+        OutgoingDelivery delivery1 = sender.next();
+        delivery1.setTag(new byte[] {1});
+        delivery1.writeBytes(ProtonBufferAllocator.defaultAllocator().copy(small));
+
+        OutgoingDelivery delivery2 = sender.next();
+        delivery2.setTag(new byte[] {2});
+        delivery2.writeBytes(ProtonBufferAllocator.defaultAllocator().copy(small));
+
+        peer.waitForScriptToComplete();
+
+        peer.remoteDisposition().withSettled(true)
+                                .withRole(Role.RECEIVER.getValue())
+                                .withState().accepted()
+                                .withFirst(0)
+                                .withLast(2).now();
+
+        assertTrue(delivery0.isRemotelySettled(), "Delivery 0 should be remotely settled");
+        assertTrue(delivery1.isRemotelySettled(), "Delivery 1 should be remotely settled");
+        assertTrue(delivery2.isRemotelySettled(), "Delivery 2 should be remotely settled");
+        assertEquals(3, remotelySettled.size());
+
+        delivery0.settle();
+        delivery1.settle();
+        delivery2.settle();
+
+        assertTrue(sender.unsettled().isEmpty(), "Sender should not track settled deliveries");
+        assertFalse(sender.hasUnsettled());
+
+        peer.expectDetach().respond();
+        sender.close();
+        peer.waitForScriptToComplete();
+
+        assertNull(failure);
+    }
+
+    @Test
+    public void testRangedDispositionSettlesDeliveriesAfterOneStreamedInSeveralChunks() throws Exception {
+        Engine engine = EngineFactory.PROTON.createNonSaslEngine();
+        engine.errorHandler(result -> failure = result.failureCause());
+        ProtonTestConnector peer = createTestPeer(engine);
+
+        byte[] payload = new byte[] {0, 1, 2, 3, 4};
+
+        peer.expectAMQPHeader().respondWithAMQPHeader();
+        peer.expectOpen().respond().withContainerId("driver");
+        peer.expectBegin().respond();
+        peer.expectAttach().withRole(Role.SENDER.getValue()).respond();
+        peer.remoteFlow().withLinkCredit(10).queue();
+        peer.expectTransfer().withDeliveryId(0).withMore(true).withPayload(payload);
+        peer.expectTransfer().withDeliveryId(0).withMore(true).withPayload(payload);
+        peer.expectTransfer().withDeliveryId(0).withMore(false).withPayload(payload);
+        peer.expectTransfer().withDeliveryId(1).withMore(false).withPayload(payload);
+        peer.expectTransfer().withDeliveryId(2).withMore(false).withPayload(payload);
+
+        Connection connection = engine.start().open();
+        Session session = connection.session().open();
+        Sender sender = session.sender("sender-1").open();
+
+        OutgoingDelivery delivery0 = sender.next();
+        delivery0.setTag(new byte[] {0});
+        delivery0.streamBytes(ProtonBufferAllocator.defaultAllocator().copy(payload), false);
+        delivery0.streamBytes(ProtonBufferAllocator.defaultAllocator().copy(payload), false);
+        delivery0.streamBytes(ProtonBufferAllocator.defaultAllocator().copy(payload), true);
+
+        OutgoingDelivery delivery1 = sender.next();
+        delivery1.setTag(new byte[] {1});
+        delivery1.writeBytes(ProtonBufferAllocator.defaultAllocator().copy(payload));
+
+        OutgoingDelivery delivery2 = sender.next();
+        delivery2.setTag(new byte[] {2});
+        delivery2.writeBytes(ProtonBufferAllocator.defaultAllocator().copy(payload));
+
+        peer.waitForScriptToComplete();
+
+        peer.remoteDisposition().withSettled(true)
+                                .withRole(Role.RECEIVER.getValue())
+                                .withState().accepted()
+                                .withFirst(0)
+                                .withLast(2).now();
+
+        assertTrue(delivery0.isRemotelySettled(), "Delivery 0 should be remotely settled");
+        assertTrue(delivery1.isRemotelySettled(), "Delivery 1 should be remotely settled");
+        assertTrue(delivery2.isRemotelySettled(), "Delivery 2 should be remotely settled");
+
+        delivery0.settle();
+        delivery1.settle();
+        delivery2.settle();
+
+        assertTrue(sender.unsettled().isEmpty(), "Sender should not track settled deliveries");
+
+        peer.expectDetach().respond();
+        sender.close();
+        peer.waitForScriptToComplete();
+
+        assertNull(failure);
+    }
+
+    @Test
     public void testSenderReportsIsSendableAfterOpenedIfRemoteSendsFlowBeforeLocallyOpened() throws Exception {
         Engine engine = EngineFactory.PROTON.createNonSaslEngine();
         engine.errorHandler(result -> failure = result.failureCause());

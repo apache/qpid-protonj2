@@ -311,7 +311,7 @@ public class ProtonSender extends ProtonLink<Sender> implements Sender {
                 delivery.setDeliveryId(currentDeliveryId.longValue());
             }
 
-            if (!delivery.isSettled()) {
+            if (!delivery.isSettled() && delivery.getTransferCount() == 0) {
                 unsettled.put((int) delivery.getDeliveryId(), delivery);
             }
 

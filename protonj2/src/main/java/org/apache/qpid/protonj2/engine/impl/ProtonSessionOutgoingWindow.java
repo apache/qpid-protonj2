@@ -267,7 +267,7 @@ public class ProtonSessionOutgoingWindow {
         // For a transfer that hasn't completed but has no bytes in the final transfer write we want
         // to allow a transfer to go out with the more flag as false.
 
-        if (!delivery.isSettled()) {
+        if (!delivery.isSettled() && delivery.getTransferCount() == 0) {
             unsettled.put((int) delivery.getDeliveryId(), delivery);
         }
 
