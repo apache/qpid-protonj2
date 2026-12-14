@@ -115,12 +115,17 @@ public class TransportOptionsTest extends ImperativeClientTestCase {
         } catch (IllegalArgumentException expected) {
         }
         try {
-            options.sendBufferSize(-1);
+            options.sendBufferSize(-2);
             fail("Should have thrown an IllegalArgumentException");
         } catch (IllegalArgumentException expected) {
         }
 
         options.sendBufferSize(1);
+        assertEquals(1, options.sendBufferSize());
+
+        // -1 leaves the socket option unset so the OS default is used
+        options.sendBufferSize(-1);
+        assertEquals(-1, options.sendBufferSize());
     }
 
     @Test
@@ -132,12 +137,17 @@ public class TransportOptionsTest extends ImperativeClientTestCase {
         } catch (IllegalArgumentException expected) {
         }
         try {
-            options.receiveBufferSize(-1);
+            options.receiveBufferSize(-2);
             fail("Should have thrown an IllegalArgumentException");
         } catch (IllegalArgumentException expected) {
         }
 
         options.receiveBufferSize(1);
+        assertEquals(1, options.receiveBufferSize());
+
+        // -1 leaves the socket option unset so the OS default is used
+        options.receiveBufferSize(-1);
+        assertEquals(-1, options.receiveBufferSize());
     }
 
     @Test
