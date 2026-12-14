@@ -86,7 +86,8 @@ public class TransportOptions implements Cloneable {
 
     /**
      * Sets the send buffer size in bytes, the value must be greater than zero
-     * or an {@link IllegalArgumentException} will be thrown.
+     * or -1 to leave the socket option unset and use the OS default, otherwise an
+     * {@link IllegalArgumentException} will be thrown.
      *
      * @param sendBufferSize
      *        the new send buffer size for the TCP Transport.
@@ -96,8 +97,8 @@ public class TransportOptions implements Cloneable {
      * @throws IllegalArgumentException if the value given is not in the valid range.
      */
     public TransportOptions sendBufferSize(int sendBufferSize) {
-        if (sendBufferSize <= 0) {
-            throw new IllegalArgumentException("The send buffer size must be > 0");
+        if (sendBufferSize <= 0 && sendBufferSize != -1) {
+            throw new IllegalArgumentException("The send buffer size must be > 0 or -1");
         }
 
         this.sendBufferSize = sendBufferSize;
@@ -113,7 +114,8 @@ public class TransportOptions implements Cloneable {
 
     /**
      * Sets the receive buffer size in bytes, the value must be greater than zero
-     * or an {@link IllegalArgumentException} will be thrown.
+     * or -1 to leave the socket option unset and use the OS default, otherwise an
+     * {@link IllegalArgumentException} will be thrown.
      *
      * @param receiveBufferSize
      *        the new receive buffer size for the TCP Transport.
@@ -123,8 +125,8 @@ public class TransportOptions implements Cloneable {
      * @throws IllegalArgumentException if the value given is not in the valid range.
      */
     public TransportOptions receiveBufferSize(int receiveBufferSize) {
-        if (receiveBufferSize <= 0) {
-            throw new IllegalArgumentException("The send buffer size must be > 0");
+        if (receiveBufferSize <= 0 && receiveBufferSize != -1) {
+            throw new IllegalArgumentException("The receive buffer size must be > 0 or -1");
         }
 
         this.receiveBufferSize = receiveBufferSize;
